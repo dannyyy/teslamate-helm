@@ -1,46 +1,73 @@
-# TeslaMate Helm chart
+# TeslaMate Helm Chart
 
-Helm chart for [TeslaMate](https://docs.teslamate.org), a self-hosted data logger for your Tesla. Grafana, PostgreSQL, Mosquitto and [TeslaMateApi](https://github.com/tobiasehlert/teslamateapi) can be installed with it, or existing services can be used.
+[TeslaMate](https://github.com/teslamate-org/teslamate) is a self-hosted data logger for your Tesla. It records drives, charges, battery health and software updates, and shows them in Grafana dashboards. Your data stays on your own infrastructure.
 
-- [Chart documentation](charts/teslamate/README.md)
-- [Example values](examples), including one for CloudNativePG, VerneMQ, External Secrets and Traefik
+This Helm chart runs TeslaMate on Kubernetes, with everything it needs or with services you already have.
 
-```bash
-helm install teslamate oci://ghcr.io/dannyyy/charts/teslamate --version 0.1.0 \
-  -n teslamate --create-namespace -f my-values.yaml
+## Features
+
+- **Complete or modular:** installs PostgreSQL, the Mosquitto MQTT broker and Grafana with all TeslaMate dashboards, or connects to your existing ones
+- **TeslaMateApi:** optionally adds a [REST API](https://github.com/tobiasehlert/teslamateapi) for your data
+- **Dashboards for an existing Grafana:** through the dashboard sidecar or the Grafana Operator
+- **Flexible exposure:** Gateway API (`HTTPRoute`) or `Ingress`
+- **Your choice for secrets:** plain values, existing Secrets or the External Secrets Operator
+- **Secure by default:** unprivileged containers with a read-only file system, and network policies for every component
+
+## Getting started
+
+You need Kubernetes 1.25+, Helm 3.8+ and a default StorageClass.
+
+Create a `values.yaml` with your own passwords:
+
+```yaml
+encryption:
+  key: "<long random string>" # encrypts your Tesla API tokens, e.g. from: openssl rand -base64 48
+database:
+  credentials:
+    password: "<password>"
+mqtt:
+  credentials:
+    password: "<password>"
+grafana:
+  admin:
+    password: "<password>"
 ```
 
-## Development
+Install the chart:
 
 ```bash
-helm plugin install https://github.com/helm-unittest/helm-unittest
-helm lint charts/teslamate -f examples/quickstart.yaml
-helm unittest charts/teslamate
+helm install teslamate oci://ghcr.io/dannyyy/charts/teslamate \
+  --namespace teslamate --create-namespace \
+  --values values.yaml
 ```
 
-## Maintenance
+Open TeslaMate at <http://localhost:4000> and sign in with your [Tesla API tokens](https://docs.teslamate.org/docs/installation/tokens):
 
-| What | How | Merge |
-| --- | --- | --- |
-| New TeslaMate release | [Daily workflow](.github/workflows/update-teslamate.yaml) opens a pull request. By hand: `hack/update-teslamate.sh <version>` | Manual, because migrations can hardly be undone |
-| PostgreSQL, Mosquitto, TeslaMateApi | [Renovate](.github/renovate.json) | Fixes automatically, other versions manual |
-| Major version of PostgreSQL | Not proposed | Needs a dump and restore |
-| GitHub Actions, CI tools, test image | Renovate | Automatic, except major versions |
-| CloudNativePG, External Secrets, Traefik | [Weekly test](.github/workflows/integration.yaml) with their latest versions | Opens an issue if it fails |
+```bash
+kubectl port-forward -n teslamate service/teslamate 4000:4000
+```
 
-Every pull request is linted, unit-tested, installed in kind and upgraded from the last release.
+Grafana is available in the same way: `service/teslamate-grafana`, port 3000.
 
-### Release
+> [!WARNING]
+> TeslaMate has no login. Anyone who can open it sees where your car has been. Put authentication in front of it before you expose it.
 
-Every change to the chart needs a new `version` in `charts/teslamate/Chart.yaml`; CI checks this, and the bots do it themselves. Merging to `main` publishes a new version to GHCR and creates the tag and the GitHub release.
+## Configuration
 
-### One-time setup
+The [chart documentation](charts/teslamate/README.md) explains all options. These examples are a good starting point:
 
-1. Install the [Renovate app](https://github.com/apps/renovate) for this repository.
-2. Allow GitHub Actions to create pull requests: _Settings → Actions → General → Workflow permissions_.
-3. After the first release, make the package public in its settings, if clusters should pull it without credentials.
-4. Recommended: protect `main` and require the three CI jobs.
+| Example | Description |
+| --- | --- |
+| [quickstart.yaml](examples/quickstart.yaml) | Everything installed by the chart, including TeslaMateApi |
+| [selfhosted-dependencies.yaml](examples/selfhosted-dependencies.yaml) | Your own PostgreSQL server, MQTT broker and gateway |
+| [existing-grafana.yaml](examples/existing-grafana.yaml) | TeslaMate dashboards in your own Grafana |
+
+## Support
+
+Please [open an issue](https://github.com/dannyyy/teslamate-helm/issues) for problems with the chart. For questions about TeslaMate itself, see the [TeslaMate documentation](https://docs.teslamate.org).
+
+This is a community project. It is not affiliated with TeslaMate or Tesla.
 
 ## License
 
-Apache-2.0, except `charts/teslamate/files/dashboards`: these files come unmodified from TeslaMate and are licensed under AGPL-3.0-or-later (see `LICENSE` and `NOTICE` there).
+[Apache License 2.0](LICENSE). The included [dashboards](charts/teslamate/files/dashboards) are part of TeslaMate and licensed under the [AGPL-3.0](charts/teslamate/files/dashboards/LICENSE).

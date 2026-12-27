@@ -1,12 +1,11 @@
-# The "existing" services that examples/cnpg-vernemq-eso-traefik.yaml expects.
-# Mosquitto stands in for VerneMQ, whose images require accepting a license agreement.
+# The existing services that values.yaml in this folder connects to.
 apiVersion: v1
 kind: Namespace
 metadata: {name: postgresql}
 ---
 apiVersion: v1
 kind: Namespace
-metadata: {name: vernemq}
+metadata: {name: mqtt}
 ---
 apiVersion: v1
 kind: Namespace
@@ -28,7 +27,7 @@ spec:
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: broker, namespace: vernemq}
+metadata: {name: broker, namespace: mqtt}
 data:
   mosquitto.conf: |
     listener 1883
@@ -37,11 +36,11 @@ data:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: vernemq, namespace: vernemq}
+metadata: {name: broker, namespace: mqtt}
 spec:
-  selector: {matchLabels: {app: vernemq}}
+  selector: {matchLabels: {app: broker}}
   template:
-    metadata: {labels: {app: vernemq}}
+    metadata: {labels: {app: broker}}
     spec:
       securityContext: {runAsUser: 1883, runAsGroup: 1883}
       containers:
@@ -54,8 +53,8 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: vernemq, namespace: vernemq}
-spec: {selector: {app: vernemq}, ports: [{port: 1883}]}
+metadata: {name: broker, namespace: mqtt}
+spec: {selector: {app: broker}, ports: [{port: 1883}]}
 ---
 # Test values only. The basic auth user is u:password.
 apiVersion: external-secrets.io/v1

@@ -191,14 +191,14 @@ teslamate:
     apiVersion: gateway.networking.k8s.io/v1
     annotations: {}
     labels: {}
-    # -- Gateways to attach to, e.g. `[{name: traefik-gateway, namespace: traefik, sectionName: websecure}]`
+    # -- Gateways to attach to, e.g. `[{name: my-gateway, namespace: gateway}]`
     parentRefs: []
     hostnames: []
     matches:
       - path:
           type: PathPrefix
           value: /
-    # -- e.g. an `ExtensionRef` to a Traefik Middleware for authentication
+    # -- HTTPRoute filters, e.g. an `ExtensionRef` of your gateway for authentication
     filters: []
     timeouts: {}
     # -- Complete extra rules, rendered as they are
@@ -548,7 +548,7 @@ grafana:
 # Installs the TeslaMate dashboards into an EXISTING Grafana.
 dashboards:
   enabled: false
-  # -- `sidecar`: labelled ConfigMaps (grafana / kube-prometheus-stack chart).
+  # -- `sidecar`: labelled ConfigMaps (sidecar of the Grafana Helm chart).
   # `operator`: GrafanaDashboard resources (Grafana Operator)
   provisioner: sidecar
   # -- Namespace for the sidecar resources (default: release namespace)
@@ -589,7 +589,7 @@ dashboards:
     allowCrossNamespaceImport: true
     resyncPeriod: 10m
 
-# Single PostgreSQL instance. For high availability or backups use an operator such as CloudNativePG.
+# Single PostgreSQL instance without backups. Use an existing server if you need more.
 postgresql:
   enabled: true
   fullnameOverride: ""
@@ -759,7 +759,7 @@ mosquitto:
     annotations: {}
     automountToken: false
   networkPolicy:
-    # -- Further rules, e.g. to let Home Assistant connect
+    # -- Further rules, e.g. to let other MQTT clients connect
     extraIngress: []
     extraEgress: []
   annotations: {}
@@ -789,5 +789,5 @@ tests:
     digest: ""
     pullPolicy: IfNotPresent
 
-# -- Further manifests, evaluated as templates, e.g. a PersistentVolume or a Traefik Middleware
+# -- Further manifests, evaluated as templates, e.g. a PersistentVolume
 extraObjects: []

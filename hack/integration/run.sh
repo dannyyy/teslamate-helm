@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests examples/cnpg-vernemq-eso-traefik.yaml against the latest CloudNativePG, External Secrets,
+# Tests examples/selfhosted-dependencies.yaml, extended by values.yaml in this folder, against the latest CloudNativePG, External Secrets,
 # Traefik and Gateway API. Needs an empty throwaway cluster such as kind.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,15 +27,13 @@ echo "--- existing services"
 kubectl apply -f hack/integration/services.yaml >/dev/null
 pids=()
 kubectl -n postgresql wait cluster/my-cluster --for=condition=Ready --timeout 4m & pids+=($!)
-kubectl -n vernemq rollout status deployment/vernemq --timeout 4m & pids+=($!)
+kubectl -n mqtt rollout status deployment/broker --timeout 4m & pids+=($!)
 wait_all "${pids[@]}"
 
 echo "--- chart"
-# The gateway of the Traefik chart only has a plain HTTP listener.
-values="$(mktemp)"
-sed 's/sectionName: websecure/sectionName: web/' examples/cnpg-vernemq-eso-traefik.yaml >"$values"
 psql_admin 'ALTER ROLE teslamate SUPERUSER'
-helm install teslamate charts/teslamate -n teslamate -f "$values" --wait --timeout 4m >/dev/null
+helm install teslamate charts/teslamate -n teslamate --wait --timeout 4m >/dev/null \
+  -f examples/selfhosted-dependencies.yaml -f hack/integration/values.yaml
 psql_admin 'ALTER ROLE teslamate NOSUPERUSER'
 kubectl -n teslamate rollout restart deployment/teslamate >/dev/null
 kubectl -n teslamate rollout status deployment/teslamate --timeout 2m
@@ -43,7 +41,7 @@ kubectl -n teslamate rollout status deployment/teslamate --timeout 2m
 echo "--- checks"
 kubectl -n traefik port-forward service/traefik 18000:80 >/dev/null &
 forward=$!
-trap 'kill $forward; rm -f "$values"' EXIT
+trap 'kill $forward' EXIT
 status() { # host, path, further curl arguments
   local host="$1" path="$2"; shift 2
   curl -s -o /dev/null -w '%{http_code}' --retry 10 --retry-connrefused --retry-delay 1 -H "Host: $host.example.com" "$@" "http://localhost:18000$path"
@@ -52,7 +50,7 @@ check "TeslaMate asks for a login" 401 "$(status teslamate /sign_in)"
 check "TeslaMate answers after the login" 200 "$(status teslamate /sign_in -u u:password)"
 check "TeslaMateApi asks for a login" 401 "$(status teslamate-api /api/v1/cars)"
 check "TeslaMateApi answers after the login" 200 "$(status teslamate-api /api/v1/cars -u u:password)"
-check "Grafana answers" 200 "$(status teslamate-grafana /api/health)"
+check "Grafana answers" 200 "$(status grafana /api/health)"
 check "database connections use TLS" t "$(psql_admin "select bool_and(ssl) from pg_stat_ssl join pg_stat_activity using (pid) where usename = 'teslamate'")"
 for _ in $(seq 20); do
   log="$(kubectl -n teslamate logs deployment/teslamate)"
