@@ -52,19 +52,26 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
+      # Ubuntu's profile for /usr/sbin/mosquitto also applies to containers in kind, because these run
+      # without an AppArmor profile of their own. It hides the configuration from Mosquitto.
+      - name: Unload the AppArmor profile of the host's Mosquitto
+        run: |
+          profile=/etc/apparmor.d/mosquitto
+          if [ -e "$profile" ]; then sudo apparmor_parser -R "$profile"; else echo "not installed"; fi
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
       - name: Install under the restricted Pod Security Standard
         run: |
           kubectl create namespace teslamate
           kubectl label namespace teslamate pod-security.kubernetes.io/enforce=restricted
-          helm install teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --wait --timeout 8m
+          helm install teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --wait --timeout 4m
       - name: Test the connections
         run: helm test teslamate -n teslamate --logs
       - name: Upgrade
-        run: helm upgrade teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --set mqtt.credentials.password=changed --wait --timeout 5m
+        run: helm upgrade teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --set mqtt.credentials.password=changed --wait --timeout 3m
       - name: Show the state on failure
         if: failure()
         run: |
+          sudo dmesg | grep 'apparmor="DENIED"' | tail -20 || true
           kubectl -n teslamate get pods,pvc,events
           for pod in $(kubectl -n teslamate get pods -o name); do
             kubectl -n teslamate logs "$pod" --all-containers --prefix --tail 50 || true

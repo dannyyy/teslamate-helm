@@ -92,6 +92,7 @@ With the bundled PostgreSQL, also allow your Grafana in `postgresql.networkPolic
 - All pods meet the `restricted` Pod Security Standard and run with a read-only root filesystem.
 - Each component has its own ServiceAccount without token and without any Role, because none of them uses the Kubernetes API.
 - NetworkPolicies only open PostgreSQL and Mosquitto to their clients. The HTTP ports are open inside the cluster until you set `networkPolicy.ingressFrom` of the component. Outgoing traffic is limited to DNS, the database, the broker and, for TeslaMate, HTTPS. Allow anything else in `extraEgress`, for example a Nominatim server on another port.
+- If Mosquitto reports `Unable to open config file` in kind on Ubuntu, the AppArmor profile of the host is in effect. Unload it with `sudo apparmor_parser -R /etc/apparmor.d/mosquitto`. Clusters whose container runtime applies its own AppArmor profile are not affected.
 - The Erlang distribution of TeslaMate only listens on loopback, since its cookie is part of the public image.
 - Grafana uses the same database user as TeslaMate. `grafana.databaseCredentials` sets a separate, read-only one.
 
