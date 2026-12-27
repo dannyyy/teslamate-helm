@@ -2,7 +2,7 @@ apiVersion: v2
 name: teslamate
 description: TeslaMate, a self-hosted data logger for your Tesla, with optional Grafana, PostgreSQL, Mosquitto and TeslaMateApi
 type: application
-version: 0.1.0
+version: 0.1.1
 appVersion: "4.6.0"
 kubeVersion: ">=1.25.0-0"
 home: https://docs.teslamate.org
