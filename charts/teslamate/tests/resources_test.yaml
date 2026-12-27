@@ -1,0 +1,63 @@
+suite: configurable resources
+templates: [teslamate/resources.yaml, grafana/resources.yaml, postgresql/resources.yaml, api/resources.yaml, extra-objects.yaml]
+release: {name: tm}
+values: [values/bundled.yaml]
+tests:
+  - it: renders an HTTPRoute
+    template: teslamate/resources.yaml
+    set:
+      teslamate.httpRoute:
+        enabled: true
+        parentRefs: [{name: gw, namespace: traefik}]
+        hostnames: [tm.example]
+    documentSelector: {path: kind, value: HTTPRoute}
+    asserts:
+      - equal: {path: spec.parentRefs, value: [{name: gw, namespace: traefik}]}
+      - equal: {path: 'spec.rules[0].backendRefs', value: [{name: tm-teslamate, port: 4000}]}
+      - equal: {path: 'spec.rules[0].matches[0].path.value', value: /}
+  - it: renders an Ingress
+    template: grafana/resources.yaml
+    set: {grafana.ingress: {enabled: true, className: nginx, hosts: [{host: g.example}], tls: [{secretName: t, hosts: [g.example]}]}}
+    documentSelector: {path: kind, value: Ingress}
+    asserts:
+      - equal: {path: spec.ingressClassName, value: nginx}
+      - equal: {path: 'spec.rules[0].http.paths[0].backend.service', value: {name: tm-teslamate-grafana, port: {name: http}}}
+      - equal: {path: 'spec.tls[0].secretName', value: t}
+  - it: exposes nothing by default
+    template: teslamate/resources.yaml
+    asserts:
+      - containsDocument: {kind: HTTPRoute, apiVersion: gateway.networking.k8s.io/v1, any: true}
+        not: true
+      - containsDocument: {kind: Ingress, apiVersion: networking.k8s.io/v1, any: true}
+        not: true
+  - it: honours custom names and service settings
+    template: teslamate/resources.yaml
+    set: {teslamate: {fullnameOverride: car, service: {type: NodePort, port: 80, nodePort: 30080}}}
+    documentSelector: {path: kind, value: Service}
+    asserts:
+      - equal: {path: metadata.name, value: car}
+      - equal: {path: 'spec.ports[0]', value: {name: http, port: 80, targetPort: http, protocol: TCP, nodePort: 30080}}
+  - it: keeps the database volume on uninstall
+    template: postgresql/resources.yaml
+    set: {postgresql.persistence.storageClass: "-", postgresql.persistence.volumeName: pv1}
+    documentSelector: {path: kind, value: PersistentVolumeClaim}
+    asserts:
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: spec.storageClassName, value: ""}
+      - equal: {path: spec.volumeName, value: pv1}
+  - it: uses an existing claim
+    template: postgresql/resources.yaml
+    set: {postgresql.persistence.existingClaim: mine}
+    asserts:
+      - containsDocument: {kind: PersistentVolumeClaim, apiVersion: v1, any: true}
+        not: true
+  - it: renders no resources for a disabled component
+    template: api/resources.yaml
+    set: {teslamateApi.enabled: false}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: evaluates extra objects as templates
+    template: extra-objects.yaml
+    set: {extraObjects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: "{{ .Release.Name }}-x"}}]}
+    asserts:
+      - equal: {path: metadata.name, value: tm-x}

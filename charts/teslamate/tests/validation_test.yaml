@@ -1,0 +1,99 @@
+suite: rejects invalid values
+templates: [secrets.yaml]
+tests:
+  - it: requires credentials and names every missing one
+    asserts:
+      - failedTemplate: {errorPattern: "encryption needs exactly one source, found 0"}
+      - failedTemplate: {errorPattern: "database.credentials needs exactly one source, found 0"}
+      - failedTemplate: {errorPattern: "mqtt.credentials needs exactly one source, found 0"}
+      - failedTemplate: {errorPattern: "grafana.admin needs exactly one source, found 0"}
+  - it: rejects two sources for one credential
+    values: [values/bundled.yaml]
+    set: {encryption.existingSecret: other}
+    asserts:
+      - failedTemplate: {errorPattern: "encryption needs exactly one source, found 2"}
+  - it: requires a host for an existing database
+    values: [values/external.yaml]
+    set: {database.host: ""}
+    asserts:
+      - failedTemplate: {errorPattern: "database.host is required"}
+  - it: rejects a database host next to the bundled database
+    values: [values/bundled.yaml]
+    set: {database.host: db.example}
+    asserts:
+      - failedTemplate: {errorPattern: "database.host is set but postgresql.enabled is true"}
+  - it: requires a host for an existing broker
+    values: [values/external.yaml]
+    set: {mqtt.host: ""}
+    asserts:
+      - failedTemplate: {errorPattern: "mqtt.host is required"}
+  - it: rejects a broker host next to the bundled broker
+    values: [values/bundled.yaml]
+    set: {mqtt.host: mqtt.example}
+    asserts:
+      - failedTemplate: {errorPattern: "mqtt.host is set but mosquitto.enabled is true"}
+  - it: rejects TLS with the bundled database and broker
+    values: [values/bundled.yaml]
+    set: {database.sslMode: require, mqtt.tls.enabled: true}
+    asserts:
+      - failedTemplate: {errorPattern: "database.sslMode must be disable"}
+      - failedTemplate: {errorPattern: "mqtt.tls.enabled is not supported"}
+  - it: requires a CA to verify the database certificate
+    values: [values/external.yaml]
+    set: {database.sslMode: verify-full}
+    asserts:
+      - failedTemplate: {errorPattern: "needs exactly one of database.ca.value"}
+  - it: requires a store and a password reference for an ExternalSecret
+    values: [values/external.yaml]
+    set:
+      database.credentials: {existingSecret: "", externalSecret: {enabled: true}}
+    asserts:
+      - failedTemplate: {errorPattern: "database.credentials.externalSecret needs a store"}
+      - failedTemplate: {errorPattern: "database.credentials.externalSecret needs data.password or dataFrom"}
+  - it: rejects a short API token
+    values: [values/bundled.yaml]
+    set: {teslamateApi.auth.token: short}
+    asserts:
+      - failedTemplate: {errorPattern: "at least 32 characters"}
+  - it: rejects database passwords TeslaMateApi cannot use
+    values: [values/bundled.yaml]
+    set: {database.credentials.password: "it's"}
+    asserts:
+      - failedTemplate: {errorPattern: "must not contain whitespace"}
+  - it: accepts them without TeslaMateApi
+    values: [values/bundled.yaml]
+    set: {database.credentials.password: "it's", teslamateApi.enabled: false}
+    asserts:
+      - notFailedTemplate: {}
+  - it: requires an API token for commands
+    values: [values/bundled.yaml]
+    set: {teslamateApi.commands.enabled: true}
+    asserts:
+      - failedTemplate: {errorPattern: "teslamateApi.auth needs exactly one source, found 0"}
+  - it: requires parentRefs for an HTTPRoute and hosts for an Ingress
+    values: [values/bundled.yaml]
+    set: {teslamate.httpRoute.enabled: true, grafana.ingress.enabled: true}
+    asserts:
+      - failedTemplate: {errorPattern: "teslamate.httpRoute.parentRefs is required"}
+      - failedTemplate: {errorPattern: "grafana.ingress.hosts is required"}
+  - it: requires a password variable for the sidecar datasource with an existing Secret
+    values: [values/external.yaml]
+    set: {dashboards.enabled: true}
+    asserts:
+      - failedTemplate: {errorPattern: "dashboards.datasource.passwordEnv is required"}
+  - it: does not ask for credentials of disabled components
+    values: [values/external.yaml]
+    set: {mqtt: {enabled: false, credentials: {existingSecret: ""}}}
+    asserts:
+      - notFailedTemplate: {}
+  # The schema catches typos and impossible values before the templates run.
+  - it: rejects a second TeslaMate instance
+    values: [values/bundled.yaml]
+    set: {teslamate.replicas: 2}
+    asserts:
+      - failedTemplate: {errorPattern: "replicas"}
+  - it: rejects unknown keys
+    values: [values/bundled.yaml]
+    set: {teslamate.replicaCount: 1}
+    asserts:
+      - failedTemplate: {errorPattern: "replicaCount"}

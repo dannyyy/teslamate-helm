@@ -1,0 +1,27 @@
+# Dashboards and datasource for an existing Grafana with the sidecar of the grafana or
+# kube-prometheus-stack chart (sidecar.dashboards.folderAnnotation: grafana_folder,
+# sidecar.dashboards.provider.foldersFromFilesStructure: true, searchNamespace: ALL).
+# For the Grafana Operator set dashboards.provisioner: operator and dashboards.operator.instanceSelector.
+encryption:
+  existingSecret: teslamate-encryption
+database:
+  credentials:
+    password: change-me-database
+mqtt:
+  credentials:
+    existingSecret: teslamate-mqtt
+
+grafana:
+  enabled: false
+dashboards:
+  enabled: true
+  exclude: [dutch-tax]
+
+# Let the Grafana in the monitoring namespace query the bundled database.
+postgresql:
+  networkPolicy:
+    extraIngress:
+      - from:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+        ports:
+          - {port: 5432, protocol: TCP}

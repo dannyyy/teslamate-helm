@@ -1,0 +1,56 @@
+suite: dashboards for an existing Grafana
+templates: [dashboards/dashboards.yaml, dashboards/datasource.yaml]
+release: {name: tm, namespace: tm}
+values: [values/bundled.yaml]
+set: {dashboards.enabled: true}
+tests:
+  - it: installs nothing by default
+    set: {dashboards.enabled: false}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: renders one labelled ConfigMap per dashboard
+    template: dashboards/dashboards.yaml
+    asserts:
+      - hasDocuments: {count: 24}
+      - equal: {path: metadata.labels.grafana_dashboard, value: "1"}
+      - exists: {path: metadata.annotations.grafana_folder}
+  - it: leaves out excluded dashboards
+    template: dashboards/dashboards.yaml
+    set: {dashboards.exclude: [dutch-tax, trip]}
+    asserts:
+      - hasDocuments: {count: 22}
+  - it: renders the datasource and escapes the password for Grafana
+    template: dashboards/datasource.yaml
+    set: {database.credentials.password: 'a$b"c'}
+    asserts:
+      - isKind: {of: Secret}
+      - equal: {path: metadata.labels.grafana_datasource, value: "1"}
+      - matchRegex: {path: 'stringData["teslamate-datasource.yaml"]', pattern: 'password: "a\$\$b\\"c"'}
+      - matchRegex: {path: 'stringData["teslamate-datasource.yaml"]', pattern: 'url: tm-teslamate-postgresql.tm.svc:5432'}
+  - it: templates the datasource in an ExternalSecret
+    template: dashboards/datasource.yaml
+    set:
+      externalSecrets.secretStoreRef.name: store
+      database.credentials: {password: "", externalSecret: {enabled: true, data: {password: {key: k}}}}
+    asserts:
+      - isKind: {of: ExternalSecret}
+      - equal: {path: spec.target.template.metadata.labels.grafana_datasource, value: "1"}
+      - matchRegex:
+          path: 'spec.target.template.data["teslamate-datasource.yaml"]'
+          pattern: 'password: \{\{ index \. "password"'
+  - it: references an existing Secret through a Grafana variable
+    template: dashboards/datasource.yaml
+    set:
+      database.credentials: {password: "", existingSecret: s}
+      dashboards.datasource.passwordEnv: TM_PASS
+    asserts:
+      - matchRegex: {path: 'stringData["teslamate-datasource.yaml"]', pattern: 'password: \$TM_PASS'}
+  - it: supports the Grafana Operator
+    set: {dashboards.provisioner: operator}
+    asserts:
+      - hasDocuments: {count: 48}
+        template: dashboards/dashboards.yaml
+      - isKind: {of: GrafanaDatasource}
+        template: dashboards/datasource.yaml
+      - equal: {path: 'spec.valuesFrom[0].valueFrom.secretKeyRef', value: {name: tm-teslamate-database, key: password}}
+        template: dashboards/datasource.yaml

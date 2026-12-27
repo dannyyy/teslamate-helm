@@ -1,0 +1,31 @@
+TeslaMate {{ .Chart.AppVersion }} is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+{{- $host := include "teslamate.virtualHost" . }}
+{{- $tm := include "teslamate.componentName" (dict "root" . "component" "teslamate") }}
+
+TeslaMate:
+{{- if $host }}
+  https://{{ $host }}
+{{- end }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $tm }} 4000:{{ .Values.teslamate.service.port }}
+{{- if .Values.grafana.enabled }}
+{{- $admin := .Values.grafana.admin }}
+
+Grafana:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "teslamate.componentName" (dict "root" . "component" "grafana") }} 3000:{{ .Values.grafana.service.port }}
+  Password: kubectl -n {{ .Release.Namespace }} get secret {{ include "teslamate.credential.secretName" (dict "root" . "id" "grafana-admin" "cfg" $admin) }} -o go-template='{{ printf "{{ index .data %q | base64decode }}" $admin.secretKeys.password }}'
+{{- end }}
+{{- if or .Values.teslamate.ingress.enabled .Values.teslamate.httpRoute.enabled }}
+
+WARNING: TeslaMate has no login. Anyone who can reach {{ $host | default "it" }} can see your location history
+and change settings unless your gateway asks for authentication.
+{{- end }}
+{{- if and .Values.teslamateApi.enabled (or .Values.teslamateApi.ingress.enabled .Values.teslamateApi.httpRoute.enabled) }}
+
+WARNING: TeslaMateApi serves all recorded data without a token; the token only protects commands and logging.
+Protect the route with authentication.
+{{- end }}
+{{- if not .Values.postgresql.enabled }}
+
+NOTE: On the first start the migrations need SUPERUSER for the database user (extension earthdistance).
+It can be revoked afterwards. See "Existing PostgreSQL" in the README.
+{{- end }}

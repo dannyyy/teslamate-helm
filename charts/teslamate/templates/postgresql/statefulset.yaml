@@ -1,0 +1,59 @@
+{{- define "teslamate.postgresql.env" }}
+- name: PGDATA
+  value: {{ .Values.postgresql.pgdata }}
+- name: POSTGRES_DB
+  value: {{ .Values.database.name | quote }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "username" "env" "POSTGRES_USER") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "password" "env" "POSTGRES_PASSWORD") }}
+{{- end }}
+{{- define "teslamate.postgresql.volumes" }}
+{{- $name := include "teslamate.componentName" (dict "root" . "component" "postgresql") }}
+- name: tmp
+  emptyDir: {}
+- name: run
+  emptyDir: {}
+{{- with .Values.postgresql.shmSize }}
+- name: shm
+  emptyDir:
+    medium: Memory
+    sizeLimit: {{ . }}
+{{- end }}
+{{- include "teslamate.persistentVolume" (dict "volume" "data" "name" $name "cfg" .Values.postgresql.persistence) }}
+{{- end }}
+{{- define "teslamate.postgresql.volumeMounts" }}
+- name: tmp
+  mountPath: /tmp
+- name: run
+  mountPath: /var/run/postgresql
+{{- if .Values.postgresql.shmSize }}
+- name: shm
+  mountPath: /dev/shm
+{{- end }}
+- name: data
+  mountPath: /var/lib/postgresql
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+{{- $ctx := dict "root" . "component" "postgresql" }}
+{{- $cfg := .Values.postgresql }}
+{{- $args := list }}
+{{- range $key, $value := $cfg.parameters }}
+{{- $args = concat $args (list "-c" (printf "%s=%v" $key $value)) }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+{{ include "teslamate.workloadMeta" $ctx }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  serviceName: {{ include "teslamate.componentName" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "teslamate.selectorLabels" $ctx | nindent 6 }}
+  template:
+    {{- include "teslamate.podTemplate" (merge (dict
+      "args" $args
+      "env" (include "teslamate.postgresql.env" .)
+      "ports" "- {name: postgresql, containerPort: 5432, protocol: TCP}"
+      "volumes" (include "teslamate.postgresql.volumes" .)
+      "volumeMounts" (include "teslamate.postgresql.volumeMounts" .)
+    ) $ctx) | nindent 4 }}
+{{- end }}

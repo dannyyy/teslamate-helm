@@ -1,0 +1,78 @@
+{{- define "teslamate.mosquitto.initContainers" }}
+{{- $cfg := .Values.mosquitto }}
+- name: password-file
+  image: {{ include "teslamate.image" (dict "root" . "image" $cfg.image) }}
+  imagePullPolicy: {{ $cfg.image.pullPolicy }}
+  # Batch mode, because hashing a plain text file in place (-U) breaks passwords containing a colon.
+  command:
+    - sh
+    - -ec
+    - |
+      umask 077
+      mosquitto_passwd -b -c /mosquitto/auth/passwd "$MQTT_USERNAME" "$MQTT_PASSWORD"
+  env:
+    {{- include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "username" "env" "MQTT_USERNAME") | trim | nindent 4 }}
+    {{- include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "password" "env" "MQTT_PASSWORD") | trim | nindent 4 }}
+  securityContext:
+    {{- toYaml $cfg.securityContext | nindent 4 }}
+  resources:
+    {{- toYaml $cfg.resources | nindent 4 }}
+  volumeMounts:
+    - name: auth
+      mountPath: /mosquitto/auth
+    - name: tmp
+      mountPath: /tmp
+{{- end }}
+{{- define "teslamate.mosquitto.volumes" }}
+{{- $name := include "teslamate.componentName" (dict "root" . "component" "mosquitto") }}
+- name: tmp
+  emptyDir: {}
+- name: config
+  configMap:
+    name: {{ $name }}
+{{- if .Values.mqtt.auth }}
+- name: auth
+  emptyDir:
+    medium: Memory
+    sizeLimit: 1Mi
+{{- end }}
+{{- include "teslamate.persistentVolume" (dict "volume" "data" "name" $name "cfg" .Values.mosquitto.persistence) }}
+{{- end }}
+{{- define "teslamate.mosquitto.volumeMounts" }}
+- name: tmp
+  mountPath: /tmp
+- name: config
+  mountPath: /mosquitto/config
+  readOnly: true
+{{- if .Values.mqtt.auth }}
+- name: auth
+  mountPath: /mosquitto/auth
+  readOnly: true
+{{- end }}
+- name: data
+  mountPath: /mosquitto/data
+{{- end }}
+{{- if and .Values.mqtt.enabled .Values.mosquitto.enabled }}
+{{- $ctx := dict "root" . "component" "mosquitto" }}
+{{- $cfg := .Values.mosquitto }}
+apiVersion: apps/v1
+kind: StatefulSet
+{{ include "teslamate.workloadMeta" $ctx }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  serviceName: {{ include "teslamate.componentName" $ctx }}
+  selector:
+    matchLabels:
+      {{- include "teslamate.selectorLabels" $ctx | nindent 6 }}
+  template:
+    {{- include "teslamate.podTemplate" (merge (dict
+      "command" (list "mosquitto" "-c" "/mosquitto/config/mosquitto.conf")
+      "initContainers" (.Values.mqtt.auth | ternary (include "teslamate.mosquitto.initContainers" .) "")
+      "ports" "- {name: mqtt, containerPort: 1883, protocol: TCP}"
+      "volumes" (include "teslamate.mosquitto.volumes" .)
+      "volumeMounts" (include "teslamate.mosquitto.volumeMounts" .)
+      "checksums" (dict
+        "checksum/config" (include (print .Template.BasePath "/mosquitto/configmap.yaml") . | sha256sum)
+        "checksum/credentials" (include "teslamate.credential.checksum" (dict "root" . "ids" (list "mqtt"))))
+    ) $ctx) | nindent 4 }}
+{{- end }}

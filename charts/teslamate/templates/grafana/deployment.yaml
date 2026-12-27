@@ -1,0 +1,54 @@
+{{- define "teslamate.grafana.env" }}
+{{- $db := .Values.grafana.databaseCredentials.enabled | ternary "grafana-database" "database" }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "grafana-admin" "field" "username" "env" "GF_SECURITY_ADMIN_USER") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "grafana-admin" "field" "password" "env" "GF_SECURITY_ADMIN_PASSWORD") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" $db "field" "username" "env" "DATABASE_USER") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" $db "field" "password" "env" "DATABASE_PASS") }}
+{{- end }}
+{{- define "teslamate.grafana.volumes" }}
+{{- $name := include "teslamate.componentName" (dict "root" . "component" "grafana") }}
+- name: tmp
+  emptyDir: {}
+{{- include "teslamate.persistentVolume" (dict "volume" "data" "name" $name "cfg" .Values.grafana.persistence) }}
+- name: datasource
+  configMap:
+    name: {{ $name }}-datasource
+{{ include "teslamate.database.caVolume" . }}
+{{- end }}
+{{- define "teslamate.grafana.volumeMounts" }}
+- name: tmp
+  mountPath: /tmp
+- name: data
+  mountPath: /var/lib/grafana
+- name: datasource
+  mountPath: /etc/grafana/provisioning/datasources
+  readOnly: true
+{{ include "teslamate.database.caVolumeMount" . }}
+{{- end }}
+{{- if .Values.grafana.enabled }}
+{{- $ctx := dict "root" . "component" "grafana" }}
+{{- $cfg := .Values.grafana }}
+{{- $name := include "teslamate.componentName" $ctx }}
+apiVersion: apps/v1
+kind: Deployment
+{{ include "teslamate.workloadMeta" $ctx }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  strategy:
+    {{- toYaml $cfg.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "teslamate.selectorLabels" $ctx | nindent 6 }}
+  template:
+    {{- include "teslamate.podTemplate" (merge (dict
+      "defaultTag" .Chart.AppVersion
+      "configMaps" (list $name)
+      "env" (include "teslamate.grafana.env" .)
+      "ports" "- {name: http, containerPort: 3000, protocol: TCP}"
+      "volumes" (include "teslamate.grafana.volumes" .)
+      "volumeMounts" (include "teslamate.grafana.volumeMounts" .)
+      "checksums" (dict
+        "checksum/config" (include (print .Template.BasePath "/grafana/configmap.yaml") . | sha256sum)
+        "checksum/credentials" (include "teslamate.credential.checksum" (dict "root" . "ids" (list "database" "grafana-admin" "grafana-database"))))
+    ) $ctx) | nindent 4 }}
+{{- end }}

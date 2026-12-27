@@ -1,0 +1,101 @@
+{{- $cfg := .Values.dashboards }}
+{{- $ds := $cfg.datasource }}
+{{- if and $cfg.enabled $ds.enabled }}
+{{- $db := .Values.database }}
+{{- $cred := index (include "teslamate.credentials" . | fromYaml) "database" }}
+{{- $creds := $db.credentials }}
+{{- $name := printf "%s-datasource" (include "teslamate.fullname" .) }}
+{{- $host := $ds.host | default (.Values.postgresql.enabled | ternary (printf "%s.%s.svc" (include "teslamate.database.host" .) .Release.Namespace) $db.host) }}
+{{- $sslMode := $ds.sslMode | default $db.sslMode }}
+{{- $verifies := has $sslMode (list "verify-ca" "verify-full") }}
+{{- $jsonData := dict "database" $db.name "sslmode" $sslMode "postgresVersion" 1500 }}
+{{- if $verifies }}
+{{- $_ := set $jsonData "tlsConfigurationMethod" "file-content" }}
+{{- end }}
+{{- $source := dict "name" $ds.name "uid" "TeslaMate" "type" "postgres" "access" "proxy" "url" (printf "%s:%s" $host (include "teslamate.database.port" .)) "isDefault" $ds.isDefault "jsonData" $jsonData }}
+{{- $secure := dict }}
+{{- if $verifies }}
+{{- $_ := set $secure "tlsCACert" $db.ca.value }}
+{{- end }}
+{{- $inlineUser := include "teslamate.credential.inline" (dict "cfg" $creds "field" "username") }}
+{{- if eq $cfg.provisioner "operator" }}
+{{- $secret := include "teslamate.credential.secretName" (dict "root" . "id" "database" "cfg" $creds) }}
+{{- $_ := set $secure "password" (printf "${%s}" $creds.secretKeys.password) }}
+{{- $_ := set $source "user" (empty $inlineUser | ternary (printf "${%s}" $creds.secretKeys.username) $creds.username) }}
+{{- $_ := set $source "secureJsonData" $secure }}
+apiVersion: {{ $cfg.operator.apiVersion }}
+kind: GrafanaDatasource
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "dashboards" "annotations" (list $cfg.annotations)) | nindent 2 }}
+spec:
+  resyncPeriod: {{ $cfg.operator.resyncPeriod }}
+  allowCrossNamespaceImport: {{ $cfg.operator.allowCrossNamespaceImport }}
+  instanceSelector:
+    {{- toYaml $cfg.operator.instanceSelector | nindent 4 }}
+  valuesFrom:
+    - targetPath: secureJsonData.password
+      valueFrom:
+        secretKeyRef:
+          name: {{ $secret }}
+          key: {{ $creds.secretKeys.password }}
+    {{- if not $inlineUser }}
+    - targetPath: user
+      valueFrom:
+        secretKeyRef:
+          name: {{ $secret }}
+          key: {{ $creds.secretKeys.username }}
+    {{- end }}
+  datasource:
+    {{- toYaml $source | nindent 4 }}
+{{- else }}
+{{- /* Grafana expands $VARIABLES in provisioning files, so a literal $ is written as $$. */}}
+{{- $external := $creds.externalSecret.enabled }}
+{{- $_ := set $secure "password" "@password@" }}
+{{- $_ := set $source "user" "@username@" }}
+{{- $_ := set $source "secureJsonData" $secure }}
+{{- $file := dict "apiVersion" 1 "datasources" (list $source) | toYaml }}
+{{- $user := $creds.username | replace "$" "$$" | toJson }}
+{{- $pass := $creds.password | replace "$" "$$" | toJson }}
+{{- if $external }}
+{{- $tpl := `{{ index . "%s" | replace "$" "$$" | toJson }}` }}
+{{- $pass = printf $tpl $creds.secretKeys.password }}
+{{- if not $inlineUser }}{{ $user = printf $tpl $creds.secretKeys.username }}{{ end }}
+{{- else if $creds.existingSecret }}
+{{- $pass = printf "$%s" $ds.passwordEnv }}
+{{- end }}
+{{- $file = $file | replace `'@password@'` $pass | replace `'@username@'` $user }}
+{{- $labels := list $ds.labels }}
+{{- if $external }}
+apiVersion: {{ .Values.externalSecrets.apiVersion }}
+kind: ExternalSecret
+{{- else }}
+apiVersion: v1
+kind: Secret
+{{- end }}
+metadata:
+  name: {{ $name }}
+  namespace: {{ $cfg.namespace | default .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "dashboards" "labels" ($external | ternary list $labels) "annotations" (list $cfg.annotations)) | nindent 2 }}
+{{- if $external }}
+spec:
+  {{- include "teslamate.externalSecret.head" (dict "root" . "cfg" $creds.externalSecret) | nindent 2 }}
+  target:
+    name: {{ $name }}
+    creationPolicy: Owner
+    template:
+      metadata:
+        {{- include "teslamate.meta" (dict "root" . "component" "dashboards" "labels" $labels) | nindent 8 }}
+      data:
+        teslamate-datasource.yaml: |
+          {{- $file | nindent 10 }}
+  {{- include "teslamate.externalSecret.data" (dict "cred" $cred) | nindent 2 }}
+{{- else }}
+type: Opaque
+stringData:
+  teslamate-datasource.yaml: |
+    {{- $file | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,44 @@
+# Publishes the chart to oci://ghcr.io/<owner>/charts/teslamate when a tag such as v0.1.0 is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yaml
+
+  publish:
+    name: Publish to GHCR
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Tag matches the chart version
+        run: |
+          version="$(sed -n 's/^version: //p' charts/teslamate/Chart.yaml)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || {
+            echo "::error::tag $GITHUB_REF_NAME does not match chart version $version"
+            exit 1
+          }
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Package and push
+        run: |
+          helm package charts/teslamate -d dist
+          helm push dist/teslamate-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"

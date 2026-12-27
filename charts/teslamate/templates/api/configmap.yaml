@@ -1,0 +1,40 @@
+{{- if .Values.teslamateApi.enabled }}
+{{- $cfg := .Values.teslamateApi }}
+{{- $env := merge (include "teslamate.mqtt.env" . | fromYaml) (dict
+  "TZ" .Values.timezone
+  "DATABASE_HOST" (include "teslamate.database.host" .)
+  "DATABASE_PORT" (include "teslamate.database.port" .)
+  "DATABASE_NAME" .Values.database.name
+  "DATABASE_SSL" .Values.database.sslMode
+  "TESLAMATE_HOST" (include "teslamate.componentName" (dict "root" . "component" "teslamate"))
+  "TESLAMATE_PORT" .Values.teslamate.service.port
+  "ENABLE_COMMANDS" $cfg.commands.enabled
+) }}
+{{- if include "teslamate.database.verifies" . }}
+{{- $_ := set $env "DATABASE_SSL_CA_CERT_FILE" (include "teslamate.database.caPath" .) }}
+{{- end }}
+{{- if $cfg.commands.enabled }}
+{{- $_ := set $env "COMMANDS_ALLOWLIST" "/etc/teslamateapi/allow_list.json" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "api") }}
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "api") | nindent 2 }}
+data:
+  {{- range $key, $value := merge (deepCopy $cfg.config) $env }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+{{- if $cfg.commands.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "api") }}-commands
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "api") | nindent 2 }}
+data:
+  allow_list.json: {{ $cfg.commands.allowList | toJson | quote }}
+{{- end }}
+{{- end }}

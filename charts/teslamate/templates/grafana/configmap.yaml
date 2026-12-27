@@ -1,0 +1,53 @@
+{{- if .Values.grafana.enabled }}
+{{- $cfg := .Values.grafana }}
+{{- $env := dict
+  "TZ" .Values.timezone
+  "DATABASE_HOST" (include "teslamate.database.host" .)
+  "DATABASE_PORT" (include "teslamate.database.port" .)
+  "DATABASE_NAME" .Values.database.name
+  "DATABASE_SSL_MODE" .Values.database.sslMode
+}}
+{{- with $cfg.rootUrl }}
+{{- $_ := set $env "GF_SERVER_ROOT_URL" . }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "grafana") }}
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "grafana") | nindent 2 }}
+data:
+  {{- range $key, $value := merge (deepCopy $cfg.config) $env }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
+---
+# Replaces the datasource of the image to add the fixed uid and certificate verification.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "grafana") }}-datasource
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "grafana") | nindent 2 }}
+data:
+  datasource.yml: |
+    apiVersion: 1
+    datasources:
+      - name: TeslaMate
+        uid: TeslaMate
+        type: postgres
+        access: proxy
+        url: $DATABASE_HOST:$DATABASE_PORT
+        user: $DATABASE_USER
+        isDefault: true
+        editable: false
+        secureJsonData:
+          password: $DATABASE_PASS
+        jsonData:
+          postgresVersion: 1500
+          database: $DATABASE_NAME
+          sslmode: $DATABASE_SSL_MODE
+          {{- if include "teslamate.database.verifies" . }}
+          tlsConfigurationMethod: file-path
+          sslRootCertFile: {{ include "teslamate.database.caPath" . }}
+          {{- end }}
+{{- end }}

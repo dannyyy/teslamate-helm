@@ -1,0 +1,7 @@
+# Valid baseline: every dependency exists already, credentials in existing Secrets.
+postgresql: {enabled: false}
+mosquitto: {enabled: false}
+grafana: {enabled: false}
+encryption: {existingSecret: enc-secret}
+database: {host: db.example, credentials: {existingSecret: db-secret}}
+mqtt: {host: mqtt.example, credentials: {existingSecret: mqtt-secret}}

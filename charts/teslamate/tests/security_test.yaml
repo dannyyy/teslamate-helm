@@ -1,0 +1,70 @@
+suite: security defaults of every workload
+templates:
+  - teslamate/deployment.yaml
+  - teslamate/configmap.yaml
+  - teslamate/resources.yaml
+  - api/deployment.yaml
+  - api/configmap.yaml
+  - grafana/deployment.yaml
+  - grafana/configmap.yaml
+  - postgresql/statefulset.yaml
+  - postgresql/resources.yaml
+  - mosquitto/statefulset.yaml
+  - mosquitto/configmap.yaml
+release: {name: tm}
+values: [values/bundled.yaml]
+tests:
+  - it: meets the restricted Pod Security Standard
+    templates: &workloads
+      - teslamate/deployment.yaml
+      - api/deployment.yaml
+      - grafana/deployment.yaml
+      - postgresql/statefulset.yaml
+      - mosquitto/statefulset.yaml
+    asserts:
+      - equal: {path: spec.template.spec.securityContext.runAsNonRoot, value: true}
+      - greaterOrEqual: {path: spec.template.spec.securityContext.runAsUser, value: 1}
+      - equal: {path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault}
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.enableServiceLinks, value: false}
+      - exists: {path: 'spec.template.spec.containers[0].resources.limits.memory'}
+      - exists: {path: 'spec.template.spec.containers[0].livenessProbe'}
+      - exists: {path: 'spec.template.spec.containers[0].readinessProbe'}
+  - it: does not restart pods on a chart update
+    templates: *workloads
+    asserts:
+      - notExists: {path: 'spec.template.metadata.labels["helm.sh/chart"]'}
+  - it: hardens the Mosquitto init container too
+    template: mosquitto/statefulset.yaml
+    asserts:
+      - equal: {path: 'spec.template.spec.initContainers[0].securityContext.readOnlyRootFilesystem', value: true}
+  - it: keeps the Erlang distribution on loopback
+    template: teslamate/configmap.yaml
+    asserts:
+      - equal: {path: data.ERL_EPMD_ADDRESS, value: 127.0.0.1}
+      - equal: {path: data.ERL_AFLAGS, value: "-kernel inet_dist_use_interface {127,0,0,1}"}
+  - it: closes the database for everything but its clients
+    template: postgresql/resources.yaml
+    documentSelector: {path: kind, value: NetworkPolicy}
+    asserts:
+      - lengthEqual: {path: spec.ingress, count: 1}
+      - lengthEqual: {path: 'spec.ingress[0].from', count: 4}
+      - equal: {path: spec.egress, value: []}
+  - it: limits HTTP access to the given peers
+    template: teslamate/resources.yaml
+    documentSelector: {path: kind, value: NetworkPolicy}
+    set:
+      teslamate.networkPolicy.ingressFrom: [{namespaceSelector: {matchLabels: {name: traefik}}}]
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content: {namespaceSelector: {matchLabels: {name: traefik}}}
+  - it: creates no NetworkPolicy when disabled
+    template: teslamate/resources.yaml
+    set: {networkPolicy.enabled: false}
+    asserts:
+      - containsDocument: {kind: NetworkPolicy, apiVersion: networking.k8s.io/v1, any: true}
+        not: true

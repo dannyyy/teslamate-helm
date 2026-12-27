@@ -1,0 +1,9 @@
+{{- if .Values.grafana.enabled }}
+{{- $ctx := dict "root" . "component" "grafana" }}
+{{- include "teslamate.commonResources" (merge (dict "portName" "http") $ctx) }}
+{{ include "teslamate.pvc" (merge (dict "name" (include "teslamate.componentName" $ctx) "cfg" .Values.grafana.persistence) $ctx) }}
+{{ include "teslamate.networkPolicy" (merge (dict
+  "port" 3000
+  "egress" (include "teslamate.np.egress" (dict "root" . "targets" (list "database")))
+) $ctx) }}
+{{- end }}

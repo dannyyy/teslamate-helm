@@ -1,0 +1,13 @@
+apiVersion: v2
+name: teslamate
+description: TeslaMate, a self-hosted data logger for your Tesla, with optional Grafana, PostgreSQL, Mosquitto and TeslaMateApi
+type: application
+version: 0.1.0
+appVersion: "4.6.0"
+kubeVersion: ">=1.25.0-0"
+home: https://docs.teslamate.org
+icon: https://raw.githubusercontent.com/teslamate-org/teslamate/main/grafana/logo.svg
+sources:
+  - https://github.com/teslamate-org/teslamate
+  - https://github.com/tobiasehlert/teslamateapi
+keywords: [teslamate, tesla, grafana, mqtt]

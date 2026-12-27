@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Called by the release workflow, so that only tested charts are published
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.3.3
+  UNITTEST_VERSION: v1.3.0
+
+jobs:
+  test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Lint with every example
+        run: |
+          for values in examples/*.yaml; do
+            helm lint --strict charts/teslamate -f "$values"
+            helm template test charts/teslamate -f "$values" >/dev/null
+          done
+      - name: Unit tests
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version "$UNITTEST_VERSION" --verify=false
+          helm unittest charts/teslamate
+      - name: Dashboards match the TeslaMate version
+        run: |
+          hack/sync-dashboards.sh "$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' charts/teslamate/Chart.yaml)"
+          test -z "$(git status --porcelain)" || { git status --short; exit 1; }
+
+  install:
+    name: Install in kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+      - name: Install under the restricted Pod Security Standard
+        run: |
+          kubectl create namespace teslamate
+          kubectl label namespace teslamate pod-security.kubernetes.io/enforce=restricted
+          helm install teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --wait --timeout 8m
+      - name: Test the connections
+        run: helm test teslamate -n teslamate --logs
+      - name: Upgrade
+        run: helm upgrade teslamate charts/teslamate -n teslamate -f examples/quickstart.yaml --set mqtt.credentials.password=changed --wait --timeout 5m
+      - name: Show the state on failure
+        if: failure()
+        run: |
+          kubectl -n teslamate get pods,pvc,events
+          for pod in $(kubectl -n teslamate get pods -o name); do
+            kubectl -n teslamate logs "$pod" --all-containers --prefix --tail 50 || true
+          done

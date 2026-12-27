@@ -1,0 +1,23 @@
+{{- if and .Values.mqtt.enabled .Values.mosquitto.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "mosquitto") }}
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "mosquitto") | nindent 2 }}
+data:
+  mosquitto.conf: |
+    listener 1883
+    {{- if .Values.mqtt.auth }}
+    allow_anonymous false
+    password_file /mosquitto/auth/passwd
+    {{- else }}
+    allow_anonymous true
+    {{- end }}
+    persistence true
+    persistence_location /mosquitto/data/
+    log_dest stdout
+    {{- with .Values.mosquitto.extraConfig }}
+    {{- . | trim | nindent 4 }}
+    {{- end }}
+{{- end }}

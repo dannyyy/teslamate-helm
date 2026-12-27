@@ -1,0 +1,54 @@
+{{- define "teslamate.api.env" }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "encryption" "field" "key" "env" "ENCRYPTION_KEY") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "username" "env" "DATABASE_USER") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "password" "env" "DATABASE_PASS") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "username" "env" "MQTT_USERNAME") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "password" "env" "MQTT_PASSWORD") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "api" "field" "token" "env" "API_TOKEN") }}
+{{- end }}
+{{- define "teslamate.api.volumes" }}
+- name: tmp
+  emptyDir: {}
+{{- if .Values.teslamateApi.commands.enabled }}
+- name: commands
+  configMap:
+    name: {{ include "teslamate.componentName" (dict "root" . "component" "api") }}-commands
+{{- end }}
+{{ include "teslamate.database.caVolume" . }}
+{{- end }}
+{{- define "teslamate.api.volumeMounts" }}
+- name: tmp
+  mountPath: /tmp
+{{- if .Values.teslamateApi.commands.enabled }}
+- name: commands
+  mountPath: /etc/teslamateapi
+  readOnly: true
+{{- end }}
+{{ include "teslamate.database.caVolumeMount" . }}
+{{- end }}
+{{- if .Values.teslamateApi.enabled }}
+{{- $ctx := dict "root" . "component" "api" }}
+{{- $cfg := .Values.teslamateApi }}
+{{- $name := include "teslamate.componentName" $ctx }}
+apiVersion: apps/v1
+kind: Deployment
+{{ include "teslamate.workloadMeta" $ctx }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  strategy:
+    {{- toYaml $cfg.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "teslamate.selectorLabels" $ctx | nindent 6 }}
+  template:
+    {{- include "teslamate.podTemplate" (merge (dict
+      "configMaps" (list $name)
+      "env" (include "teslamate.api.env" .)
+      "ports" "- {name: http, containerPort: 8080, protocol: TCP}"
+      "volumes" (include "teslamate.api.volumes" .)
+      "volumeMounts" (include "teslamate.api.volumeMounts" .)
+      "checksums" (dict
+        "checksum/config" (include (print .Template.BasePath "/api/configmap.yaml") . | sha256sum)
+        "checksum/credentials" (include "teslamate.credential.checksum" (dict "root" . "ids" (list "encryption" "database" "mqtt" "api"))))
+    ) $ctx) | nindent 4 }}
+{{- end }}

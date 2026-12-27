@@ -1,0 +1,6 @@
+# Valid baseline: every component bundled, credentials as plain values.
+encryption: {key: enc}
+database: {credentials: {password: dbpass}}
+mqtt: {credentials: {password: mqttpass}}
+grafana: {admin: {password: grafanapass}}
+teslamateApi: {enabled: true}

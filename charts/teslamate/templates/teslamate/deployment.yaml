@@ -1,0 +1,53 @@
+{{- define "teslamate.server.env" }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "encryption" "field" "key" "env" "ENCRYPTION_KEY") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "username" "env" "DATABASE_USER") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "database" "field" "password" "env" "DATABASE_PASS") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "username" "env" "MQTT_USERNAME") }}
+{{ include "teslamate.credential.env" (dict "root" . "id" "mqtt" "field" "password" "env" "MQTT_PASSWORD") }}
+{{- end }}
+{{- define "teslamate.server.volumes" }}
+{{- $name := include "teslamate.componentName" (dict "root" . "component" "teslamate") }}
+- name: tmp
+  emptyDir: {}
+{{- include "teslamate.persistentVolume" (dict "volume" "srtm-cache" "name" (printf "%s-srtm" $name) "cfg" .Values.teslamate.persistence.srtm) }}
+{{- if .Values.teslamate.persistence.import.enabled }}
+{{- include "teslamate.persistentVolume" (dict "volume" "import" "name" (printf "%s-import" $name) "cfg" .Values.teslamate.persistence.import) }}
+{{- end }}
+{{ include "teslamate.database.caVolume" . }}
+{{- end }}
+{{- define "teslamate.server.volumeMounts" }}
+- name: tmp
+  mountPath: /tmp
+- name: srtm-cache
+  mountPath: /opt/app/.srtm_cache
+{{- if .Values.teslamate.persistence.import.enabled }}
+- name: import
+  mountPath: /opt/app/import
+{{- end }}
+{{ include "teslamate.database.caVolumeMount" . }}
+{{- end }}
+{{- $ctx := dict "root" . "component" "teslamate" }}
+{{- $cfg := .Values.teslamate }}
+{{- $name := include "teslamate.componentName" $ctx }}
+apiVersion: apps/v1
+kind: Deployment
+{{ include "teslamate.workloadMeta" $ctx }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  strategy:
+    {{- toYaml $cfg.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "teslamate.selectorLabels" $ctx | nindent 6 }}
+  template:
+    {{- include "teslamate.podTemplate" (merge (dict
+      "defaultTag" .Chart.AppVersion
+      "configMaps" (list $name)
+      "env" (include "teslamate.server.env" .)
+      "ports" "- {name: http, containerPort: 4000, protocol: TCP}"
+      "volumes" (include "teslamate.server.volumes" .)
+      "volumeMounts" (include "teslamate.server.volumeMounts" .)
+      "checksums" (dict
+        "checksum/config" (include (print .Template.BasePath "/teslamate/configmap.yaml") . | sha256sum)
+        "checksum/credentials" (include "teslamate.credential.checksum" (dict "root" . "ids" (list "encryption" "database" "mqtt"))))
+    ) $ctx) | nindent 4 }}
