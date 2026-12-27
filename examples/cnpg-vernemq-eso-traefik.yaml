@@ -1,0 +1,103 @@
+# Existing CloudNativePG cluster and VerneMQ, secrets from External Secrets, exposed by Traefik
+# through the Gateway API. Adjust names, namespaces and hosts to your cluster.
+timezone: Europe/Zurich
+
+externalSecrets:
+  secretStoreRef:
+    name: my-store
+    kind: ClusterSecretStore
+
+encryption:
+  externalSecret:
+    enabled: true
+    data:
+      key: {key: teslamate, property: encryption_key}
+
+# See "Existing PostgreSQL" in the chart README: the first start needs a temporary SUPERUSER.
+postgresql:
+  enabled: false
+database:
+  host: my-cluster-rw.postgresql.svc.cluster.local
+  # CNPG serves TLS out of the box. For verify-full also provide the cluster CA in database.ca.
+  sslMode: require
+  credentials:
+    username: teslamate
+    externalSecret:
+      enabled: true
+      data:
+        password: {key: teslamate, property: database_password}
+
+mosquitto:
+  enabled: false
+mqtt:
+  host: vernemq.vernemq.svc.cluster.local
+  credentials:
+    username: teslamate
+    externalSecret:
+      enabled: true
+      data:
+        password: {key: teslamate, property: mqtt_password}
+
+networkPolicy:
+  databasePeers:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgresql}}
+  mqttPeers:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: vernemq}}
+
+teslamate:
+  networkPolicy:
+    ingressFrom: &fromTraefik
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+  httpRoute:
+    enabled: true
+    parentRefs: &gateway
+      - {name: traefik-gateway, namespace: traefik, sectionName: websecure}
+    hostnames: [teslamate.example.com]
+    filters: &auth
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: teslamate-auth}
+
+teslamateApi:
+  enabled: true
+  networkPolicy:
+    ingressFrom: *fromTraefik
+  httpRoute:
+    enabled: true
+    parentRefs: *gateway
+    hostnames: [teslamate-api.example.com]
+    filters: *auth
+
+grafana:
+  rootUrl: https://teslamate-grafana.example.com
+  admin:
+    externalSecret:
+      enabled: true
+      data:
+        password: {key: teslamate, property: grafana_password}
+  networkPolicy:
+    ingressFrom: *fromTraefik
+  httpRoute:
+    enabled: true
+    parentRefs: *gateway
+    hostnames: [teslamate-grafana.example.com]
+
+# TeslaMate and TeslaMateApi have no login of their own. The Middleware must live in this namespace.
+extraObjects:
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata:
+      name: teslamate-basic-auth
+    spec:
+      secretStoreRef: {name: my-store, kind: ClusterSecretStore}
+      target: {name: teslamate-basic-auth}
+      data:
+        # htpasswd format, e.g. from `htpasswd -nB <user>`
+        - secretKey: users
+          remoteRef: {key: teslamate, property: basic_auth_users}
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: teslamate-auth
+    spec:
+      basicAuth:
+        secret: teslamate-basic-auth

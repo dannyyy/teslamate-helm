@@ -1,0 +1,9 @@
+{{- if and .Values.mqtt.enabled .Values.mosquitto.enabled }}
+{{- $ctx := dict "root" . "component" "mosquitto" }}
+{{- include "teslamate.commonResources" (merge (dict "portName" "mqtt") $ctx) }}
+{{ include "teslamate.pvc" (merge (dict "name" (include "teslamate.componentName" $ctx) "cfg" .Values.mosquitto.persistence) $ctx) }}
+{{ include "teslamate.networkPolicy" (merge (dict
+  "port" 1883
+  "clients" (list "teslamate" "api")
+) $ctx) }}
+{{- end }}

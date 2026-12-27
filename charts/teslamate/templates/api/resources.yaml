@@ -1,0 +1,12 @@
+{{- if .Values.teslamateApi.enabled }}
+{{- $ctx := dict "root" . "component" "api" }}
+{{- $targets := list "database" "mqtt" }}
+{{- if .Values.teslamateApi.commands.enabled }}
+{{- $targets = concat $targets (list "teslamate" "https") }}
+{{- end }}
+{{- include "teslamate.commonResources" (merge (dict "portName" "http") $ctx) }}
+{{ include "teslamate.networkPolicy" (merge (dict
+  "port" 8080
+  "egress" (include "teslamate.np.egress" (dict "root" . "targets" $targets))
+) $ctx) }}
+{{- end }}

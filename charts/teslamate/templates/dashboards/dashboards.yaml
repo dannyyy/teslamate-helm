@@ -1,0 +1,43 @@
+{{- $cfg := .Values.dashboards }}
+{{- if $cfg.enabled }}
+{{- $operator := eq $cfg.provisioner "operator" }}
+{{- range $folder := list "main" "internal" "reports" }}
+{{- range $path, $_ := $.Files.Glob (printf "files/dashboards/%s/*.json" $folder) }}
+{{- $id := base $path | trimSuffix ".json" }}
+{{- if not (has $id $cfg.exclude) }}
+{{- $name := printf "%s-dashboard-%s" (include "teslamate.fullname" $) $id }}
+{{- $title := index $cfg.folders $folder }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $operator | ternary $.Release.Namespace ($cfg.namespace | default $.Release.Namespace) }}
+  {{- $labels := $operator | ternary dict $cfg.labels }}
+  {{- $annotations := $operator | ternary dict (dict $cfg.folderAnnotation $title) }}
+  {{- include "teslamate.meta" (dict "root" $ "component" "dashboards" "labels" (list $labels) "annotations" (list $annotations $cfg.annotations)) | nindent 2 }}
+data:
+  teslamate-{{ $id }}.json: |-
+    {{- $.Files.Get $path | trim | nindent 4 }}
+{{- if $operator }}
+---
+apiVersion: {{ $cfg.operator.apiVersion }}
+kind: GrafanaDashboard
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" $ "component" "dashboards" "annotations" (list $cfg.annotations)) | nindent 2 }}
+spec:
+  folder: {{ $title | quote }}
+  resyncPeriod: {{ $cfg.operator.resyncPeriod }}
+  allowCrossNamespaceImport: {{ $cfg.operator.allowCrossNamespaceImport }}
+  instanceSelector:
+    {{- toYaml $cfg.operator.instanceSelector | nindent 4 }}
+  configMapRef:
+    name: {{ $name }}
+    key: teslamate-{{ $id }}.json
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

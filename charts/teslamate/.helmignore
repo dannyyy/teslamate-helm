@@ -1,0 +1,8 @@
+.DS_Store
+.git/
+*.tmp
+*.bak
+*.orig
+.idea/
+.vscode/
+/tests/

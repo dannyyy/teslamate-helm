@@ -1,0 +1,793 @@
+# -- Overrides the chart name used in resource names
+nameOverride: ""
+# -- Overrides the full resource name prefix. Every component also has its own `fullnameOverride`
+fullnameOverride: ""
+# -- Labels added to every resource
+commonLabels: {}
+# -- Annotations added to every resource
+commonAnnotations: {}
+# -- Replaces the registry of all images, e.g. for a pull-through cache
+imageRegistry: ""
+# -- Existing image pull secrets, e.g. `[{name: regcred}]`
+imagePullSecrets: []
+# -- Time zone (`TZ`) of TeslaMate, TeslaMateApi and Grafana
+timezone: Etc/UTC
+
+# Credentials
+# -----------
+# All credential blocks of this chart (encryption, database.credentials,
+# mqtt.credentials, grafana.admin, grafana.databaseCredentials,
+# teslamateApi.auth) work the same way. Choose exactly ONE source:
+#   1. values           set the fields directly; the chart renders a Secret
+#   2. existingSecret   name of a Secret you manage
+#   3. externalSecret   the chart renders an ExternalSecret (External Secrets Operator)
+# `secretKeys` names the keys inside the Secret, whichever source is used.
+# An empty `secretKeys.username` takes the user name from the values instead.
+
+# Defaults for every ExternalSecret; each block can override them.
+externalSecrets:
+  apiVersion: external-secrets.io/v1
+  refreshInterval: 1h
+  secretStoreRef:
+    name: ""
+    kind: ClusterSecretStore
+
+# Encrypts the Tesla API tokens in the database. Losing or changing the key means signing in again.
+encryption:
+  # -- Encryption key as plain value, e.g. from `openssl rand -base64 48`
+  key: ""
+  existingSecret: ""
+  secretKeys:
+    key: ENCRYPTION_KEY
+  externalSecret:
+    enabled: false
+    refreshInterval: ""
+    secretStoreRef: {}
+    # -- `remoteRef` per field, e.g. `key: {key: teslamate, property: encryption_key}`
+    data: {}
+    # -- Raw `dataFrom` entries; must yield the keys named in `secretKeys`
+    dataFrom: []
+
+# Connection used by TeslaMate, TeslaMateApi and Grafana.
+database:
+  # -- Host of an existing server. Must be empty when `postgresql.enabled` is true
+  host: ""
+  port: 5432
+  name: teslamate
+  # -- disable, require, verify-ca or verify-full
+  sslMode: disable
+  # CA certificate, required for verify-ca and verify-full. Set one of the three sources.
+  ca:
+    # -- PEM certificate as plain value
+    value: ""
+    existingSecret: ""
+    existingConfigMap: ""
+    key: ca.crt
+  credentials:
+    username: teslamate
+    # -- TeslaMateApi cannot handle whitespace, single quotes and backslashes in this password
+    password: ""
+    existingSecret: ""
+    secretKeys:
+      username: username
+      password: password
+    externalSecret:
+      enabled: false
+      refreshInterval: ""
+      secretStoreRef: {}
+      data: {}
+      dataFrom: []
+
+# Connection used by TeslaMate and TeslaMateApi.
+mqtt:
+  # -- Set to false to run without MQTT
+  enabled: true
+  # -- Host of an existing broker. Must be empty when `mosquitto.enabled` is true
+  host: ""
+  # -- Defaults to 1883, or 8883 with TLS
+  port: ""
+  # -- Topic namespace: `teslamate/<namespace>/cars/...`
+  namespace: ""
+  tls:
+    enabled: false
+    # -- TeslaMate only trusts public CAs; a private CA needs this set to true
+    acceptInvalidCerts: false
+  # -- Set to false for a broker that accepts anonymous clients
+  auth: true
+  credentials:
+    username: teslamate
+    password: ""
+    existingSecret: ""
+    secretKeys:
+      username: username
+      password: password
+    externalSecret:
+      enabled: false
+      refreshInterval: ""
+      secretStoreRef: {}
+      data: {}
+      dataFrom: []
+
+networkPolicy:
+  # -- Create a NetworkPolicy per component
+  enabled: true
+  # -- Also restrict outgoing traffic to what each component needs
+  restrictEgress: true
+  # -- Limits egress to an existing database to these peers (default: any host on `database.port`)
+  databasePeers: []
+  # -- Limits egress to an existing broker to these peers (default: any host on `mqtt.port`)
+  mqttPeers: []
+
+teslamate:
+  fullnameOverride: ""
+  # -- 0 or 1. A second instance would poll the Tesla API and log twice
+  replicas: 1
+  image:
+    registry: docker.io
+    repository: teslamate/teslamate
+    # -- Defaults to the chart's `appVersion`
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # -- `VIRTUAL_HOST`. Defaults to the first HTTPRoute or Ingress host
+  virtualHost: ""
+  # -- `URL_PATH`, when served below a path by a proxy that strips it
+  urlPath: /
+  # -- `CHECK_ORIGIN`. Empty: `true` if a virtual host is known, otherwise `false`
+  checkOrigin: ""
+  # -- Further environment variables for the ConfigMap, see
+  # https://docs.teslamate.org/docs/configuration/environment_variables
+  config: {}
+  # -- Environment variables in Kubernetes syntax, e.g. with `valueFrom.secretKeyRef`
+  extraEnv: []
+  extraEnvFrom: []
+  persistence:
+    # Elevation data cache. Without it the data is downloaded again after a restart.
+    srtm:
+      enabled: false
+      existingClaim: ""
+      storageClass: ""
+      volumeName: ""
+      accessModes: [ReadWriteOnce]
+      size: 1Gi
+      annotations: {}
+      labels: {}
+      # -- Keep the PVC on `helm uninstall`
+      retain: false
+    # Files to import, e.g. from TeslaFi. TeslaMate starts in import mode while files are present.
+    import:
+      enabled: false
+      existingClaim: ""
+      storageClass: ""
+      volumeName: ""
+      accessModes: [ReadWriteOnce]
+      size: 1Gi
+      annotations: {}
+      labels: {}
+      retain: false
+  service:
+    type: ClusterIP
+    port: 4000
+    nodePort: null
+    clusterIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    extraPorts: []
+    annotations: {}
+    labels: {}
+  # TeslaMate has no login of its own: put authentication in front before exposing it.
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    labels: {}
+    hosts: []
+    #  - host: teslamate.example.com
+    #    paths: [{path: /, pathType: Prefix}]
+    tls: []
+  httpRoute:
+    enabled: false
+    apiVersion: gateway.networking.k8s.io/v1
+    annotations: {}
+    labels: {}
+    # -- Gateways to attach to, e.g. `[{name: traefik-gateway, namespace: traefik, sectionName: websecure}]`
+    parentRefs: []
+    hostnames: []
+    matches:
+      - path:
+          type: PathPrefix
+          value: /
+    # -- e.g. an `ExtensionRef` to a Traefik Middleware for authentication
+    filters: []
+    timeouts: {}
+    # -- Complete extra rules, rendered as they are
+    additionalRules: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 768Mi
+  strategy:
+    type: Recreate
+  # Migrations run before the web server starts and can take long on large databases.
+  startupProbe:
+    httpGet: {path: /health_check, port: http}
+    periodSeconds: 5
+    failureThreshold: 360
+  livenessProbe:
+    httpGet: {path: /health_check, port: http}
+    periodSeconds: 20
+    timeoutSeconds: 5
+  readinessProbe:
+    httpGet: {path: /health_check, port: http}
+    periodSeconds: 10
+    timeoutSeconds: 5
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10000
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    # -- No component talks to the Kubernetes API, so no token is mounted
+    automountToken: false
+  networkPolicy:
+    # -- Peers that may reach the HTTP port (default: any), e.g. only the ingress controller
+    ingressFrom: []
+    extraIngress: []
+    extraEgress: []
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: null
+    maxUnavailable: 1
+  annotations: {}
+  labels: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  runtimeClassName: ""
+  terminationGracePeriodSeconds: 30
+  hostAliases: []
+  dnsConfig: {}
+  initContainers: []
+  sidecars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# https://github.com/tobiasehlert/teslamateapi
+teslamateApi:
+  enabled: false
+  fullnameOverride: ""
+  replicas: 1
+  image:
+    registry: docker.io
+    repository: tobiasehlert/teslamateapi
+    tag: 1.25.0
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Token for the command and logging endpoints. All other endpoints are readable WITHOUT a token.
+  auth:
+    # -- At least 32 characters. Optional unless `commands.enabled` is true
+    token: ""
+    existingSecret: ""
+    secretKeys:
+      token: API_TOKEN
+    externalSecret:
+      enabled: false
+      refreshInterval: ""
+      secretStoreRef: {}
+      data: {}
+      dataFrom: []
+  commands:
+    # -- `ENABLE_COMMANDS`. Lets API clients control the car
+    enabled: false
+    # -- Allowed commands, e.g. `[/wake_up, /command/flash_lights]`
+    allowList: []
+  # -- Further environment variables for the ConfigMap, e.g. `COMMANDS_CLIMATE: "true"`
+  config: {}
+  extraEnv: []
+  extraEnvFrom: []
+  service:
+    type: ClusterIP
+    port: 8080
+    nodePort: null
+    clusterIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    extraPorts: []
+    annotations: {}
+    labels: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    labels: {}
+    hosts: []
+    tls: []
+  httpRoute:
+    enabled: false
+    apiVersion: gateway.networking.k8s.io/v1
+    annotations: {}
+    labels: {}
+    parentRefs: []
+    hostnames: []
+    matches:
+      - path:
+          type: PathPrefix
+          value: /
+    filters: []
+    timeouts: {}
+    additionalRules: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  strategy:
+    type: RollingUpdate
+  startupProbe: {}
+  livenessProbe:
+    httpGet: {path: /api/healthz, port: http}
+    periodSeconds: 20
+    timeoutSeconds: 5
+  readinessProbe:
+    httpGet: {path: /api/readyz, port: http}
+    periodSeconds: 10
+    timeoutSeconds: 5
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    runAsGroup: 101
+    fsGroup: 101
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    automountToken: false
+  networkPolicy:
+    ingressFrom: []
+    extraIngress: []
+    extraEgress: []
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: null
+    maxUnavailable: 1
+  annotations: {}
+  labels: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  runtimeClassName: ""
+  terminationGracePeriodSeconds: 30
+  hostAliases: []
+  dnsConfig: {}
+  initContainers: []
+  sidecars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# TeslaMate's Grafana image; it already contains all dashboards.
+# To use an existing Grafana, set `enabled: false` and `dashboards.enabled: true`.
+grafana:
+  enabled: true
+  fullnameOverride: ""
+  # -- More than 1 needs a shared Grafana database instead of the default SQLite file
+  replicas: 1
+  image:
+    registry: docker.io
+    repository: teslamate/grafana
+    # -- Defaults to the chart's `appVersion`
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Only applied when Grafana creates its database, i.e. on the first start.
+  admin:
+    username: admin
+    password: ""
+    existingSecret: ""
+    secretKeys:
+      username: username
+      password: password
+    externalSecret:
+      enabled: false
+      refreshInterval: ""
+      secretStoreRef: {}
+      data: {}
+      dataFrom: []
+  # Optional separate (read-only) database user for the dashboards. Defaults to `database.credentials`.
+  databaseCredentials:
+    enabled: false
+    username: ""
+    password: ""
+    existingSecret: ""
+    secretKeys:
+      username: username
+      password: password
+    externalSecret:
+      enabled: false
+      refreshInterval: ""
+      secretStoreRef: {}
+      data: {}
+      dataFrom: []
+  # -- Public URL (`GF_SERVER_ROOT_URL`), e.g. `https://grafana.example.com`
+  rootUrl: ""
+  # -- Further environment variables for the ConfigMap, e.g. `GF_AUTH_ANONYMOUS_ENABLED: "true"`
+  config: {}
+  extraEnv: []
+  extraEnvFrom: []
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    volumeName: ""
+    accessModes: [ReadWriteOnce]
+    size: 1Gi
+    annotations: {}
+    labels: {}
+    retain: true
+  service:
+    type: ClusterIP
+    port: 3000
+    nodePort: null
+    clusterIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    extraPorts: []
+    annotations: {}
+    labels: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    labels: {}
+    hosts: []
+    tls: []
+  httpRoute:
+    enabled: false
+    apiVersion: gateway.networking.k8s.io/v1
+    annotations: {}
+    labels: {}
+    parentRefs: []
+    hostnames: []
+    matches:
+      - path:
+          type: PathPrefix
+          value: /
+    filters: []
+    timeouts: {}
+    additionalRules: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+  strategy:
+    type: Recreate
+  startupProbe:
+    httpGet: {path: /api/health, port: http}
+    periodSeconds: 5
+    failureThreshold: 60
+  livenessProbe:
+    httpGet: {path: /api/health, port: http}
+    periodSeconds: 20
+    timeoutSeconds: 5
+  readinessProbe:
+    httpGet: {path: /api/health, port: http}
+    periodSeconds: 10
+    timeoutSeconds: 5
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 472
+    runAsGroup: 472
+    fsGroup: 472
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    automountToken: false
+  networkPolicy:
+    ingressFrom: []
+    extraIngress: []
+    # -- Needed to install plugins or for further datasources
+    extraEgress: []
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: null
+    maxUnavailable: 1
+  annotations: {}
+  labels: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  runtimeClassName: ""
+  terminationGracePeriodSeconds: 30
+  hostAliases: []
+  dnsConfig: {}
+  initContainers: []
+  sidecars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# Installs the TeslaMate dashboards into an EXISTING Grafana.
+dashboards:
+  enabled: false
+  # -- `sidecar`: labelled ConfigMaps (grafana / kube-prometheus-stack chart).
+  # `operator`: GrafanaDashboard resources (Grafana Operator)
+  provisioner: sidecar
+  # -- Namespace for the sidecar resources (default: release namespace)
+  namespace: ""
+  # -- Labels the sidecar looks for
+  labels:
+    grafana_dashboard: "1"
+  annotations: {}
+  # -- Annotation naming the folder; the sidecar needs `folderAnnotation` set to the same name
+  folderAnnotation: grafana_folder
+  folders:
+    main: TeslaMate
+    internal: TeslaMate Internal
+    reports: TeslaMate Reports
+  # -- Dashboards to leave out, by file name without `.json`, e.g. `[dutch-tax]`
+  exclude: []
+  datasource:
+    # -- Also install the datasource (the dashboards need the uid `TeslaMate`)
+    enabled: true
+    name: TeslaMate
+    isDefault: false
+    # -- Labels the sidecar looks for
+    labels:
+      grafana_datasource: "1"
+    # -- Database host as seen from Grafana. Defaults to the host TeslaMate uses
+    host: ""
+    # -- Defaults to `database.sslMode`
+    sslMode: ""
+    # -- Only for `sidecar` with `database.credentials.existingSecret`, which the chart cannot
+    # read: name of the environment variable in your Grafana that holds the password
+    passwordEnv: ""
+  operator:
+    apiVersion: grafana.integreatly.org/v1beta1
+    # -- Selects the Grafana instances
+    instanceSelector:
+      matchLabels:
+        dashboards: grafana
+    allowCrossNamespaceImport: true
+    resyncPeriod: 10m
+
+# Single PostgreSQL instance. For high availability or backups use an operator such as CloudNativePG.
+postgresql:
+  enabled: true
+  fullnameOverride: ""
+  # -- 0 or 1
+  replicas: 1
+  image:
+    registry: docker.io
+    repository: postgres
+    tag: 19.0-trixie
+    digest: ""
+    pullPolicy: IfNotPresent
+  # -- Data directory. Fixed on purpose: a new major image then refuses to start instead of
+  # creating an empty database next to the old one
+  pgdata: /var/lib/postgresql/19/docker
+  # -- Server parameters, e.g. `shared_buffers: 256MB`
+  parameters: {}
+  # -- Size of /dev/shm, counts against the memory limit. Empty: container default (64Mi)
+  shmSize: 128Mi
+  extraEnv: []
+  extraEnvFrom: []
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    volumeName: ""
+    accessModes: [ReadWriteOnce]
+    size: 10Gi
+    annotations: {}
+    labels: {}
+    retain: true
+  service:
+    type: ClusterIP
+    port: 5432
+    nodePort: null
+    clusterIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    extraPorts: []
+    annotations: {}
+    labels: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  startupProbe:
+    exec:
+      command: [sh, -c, 'exec pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+    periodSeconds: 5
+    failureThreshold: 60
+  livenessProbe:
+    exec:
+      command: [sh, -c, 'exec pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readinessProbe:
+    exec:
+      command: [sh, -c, 'exec pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+    periodSeconds: 10
+    timeoutSeconds: 5
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    automountToken: false
+  networkPolicy:
+    # -- Further rules, e.g. to let an existing Grafana query the database
+    extraIngress: []
+    extraEgress: []
+  annotations: {}
+  labels: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  runtimeClassName: ""
+  terminationGracePeriodSeconds: 60
+  hostAliases: []
+  dnsConfig: {}
+  initContainers: []
+  sidecars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+mosquitto:
+  enabled: true
+  fullnameOverride: ""
+  # -- 0 or 1
+  replicas: 1
+  image:
+    registry: docker.io
+    repository: eclipse-mosquitto
+    tag: 2.1.4-alpine
+    digest: ""
+    pullPolicy: IfNotPresent
+  # -- Appended to mosquitto.conf
+  extraConfig: ""
+  extraEnv: []
+  extraEnvFrom: []
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    volumeName: ""
+    accessModes: [ReadWriteOnce]
+    size: 1Gi
+    annotations: {}
+    labels: {}
+    retain: false
+  service:
+    # -- `LoadBalancer` or `NodePort` lets clients outside the cluster connect. Also needs
+    # `networkPolicy.extraIngress`
+    type: ClusterIP
+    port: 1883
+    nodePort: null
+    clusterIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+    extraPorts: []
+    annotations: {}
+    labels: {}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 128Mi
+  startupProbe: {}
+  livenessProbe:
+    tcpSocket: {port: mqtt}
+    periodSeconds: 20
+  readinessProbe:
+    tcpSocket: {port: mqtt}
+    periodSeconds: 10
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1883
+    runAsGroup: 1883
+    fsGroup: 1883
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+    automountToken: false
+  networkPolicy:
+    # -- Further rules, e.g. to let Home Assistant connect
+    extraIngress: []
+    extraEgress: []
+  annotations: {}
+  labels: {}
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  runtimeClassName: ""
+  terminationGracePeriodSeconds: 30
+  hostAliases: []
+  dnsConfig: {}
+  initContainers: []
+  sidecars: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# Used by `helm test`
+tests:
+  image:
+    registry: docker.io
+    repository: busybox
+    tag: 1.37.0
+    digest: ""
+    pullPolicy: IfNotPresent
+
+# -- Further manifests, evaluated as templates, e.g. a PersistentVolume or a Traefik Middleware
+extraObjects: []

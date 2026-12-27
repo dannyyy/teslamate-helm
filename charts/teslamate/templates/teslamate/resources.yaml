@@ -1,0 +1,9 @@
+{{- $ctx := dict "root" . "component" "teslamate" }}
+{{- $name := include "teslamate.componentName" $ctx }}
+{{- include "teslamate.commonResources" (merge (dict "portName" "http") $ctx) }}
+{{ include "teslamate.pvc" (merge (dict "name" (printf "%s-srtm" $name) "cfg" .Values.teslamate.persistence.srtm) $ctx) }}
+{{ include "teslamate.pvc" (merge (dict "name" (printf "%s-import" $name) "cfg" .Values.teslamate.persistence.import) $ctx) }}
+{{ include "teslamate.networkPolicy" (merge (dict
+  "port" 4000
+  "egress" (include "teslamate.np.egress" (dict "root" . "targets" (list "database" "mqtt" "https")))
+) $ctx) }}

@@ -1,0 +1,9 @@
+{{- if .Values.postgresql.enabled }}
+{{- $ctx := dict "root" . "component" "postgresql" }}
+{{- include "teslamate.commonResources" (merge (dict "portName" "postgresql") $ctx) }}
+{{ include "teslamate.pvc" (merge (dict "name" (include "teslamate.componentName" $ctx) "cfg" .Values.postgresql.persistence) $ctx) }}
+{{ include "teslamate.networkPolicy" (merge (dict
+  "port" 5432
+  "clients" (list "teslamate" "api" "grafana")
+) $ctx) }}
+{{- end }}

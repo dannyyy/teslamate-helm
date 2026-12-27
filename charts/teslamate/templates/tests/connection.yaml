@@ -1,0 +1,49 @@
+{{- $ctx := dict "root" . "component" "test" }}
+{{- $url := "http://%s:%v%s" }}
+{{- $urls := list (printf $url (include "teslamate.componentName" (dict "root" . "component" "teslamate")) .Values.teslamate.service.port "/health_check") }}
+{{- if .Values.teslamateApi.enabled }}
+{{- $urls = append $urls (printf $url (include "teslamate.componentName" (dict "root" . "component" "api")) .Values.teslamateApi.service.port "/api/readyz") }}
+{{- end }}
+{{- if .Values.grafana.enabled }}
+{{- $urls = append $urls (printf $url (include "teslamate.componentName" (dict "root" . "component" "grafana")) .Values.grafana.service.port "/api/health") }}
+{{- end }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "teslamate.fullname" . }}-test
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (merge (dict "annotations" (list (dict "helm.sh/hook" "test" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded"))) $ctx) | nindent 2 }}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: connection
+      image: {{ include "teslamate.image" (dict "root" . "image" .Values.tests.image) }}
+      imagePullPolicy: {{ .Values.tests.image.pullPolicy }}
+      command:
+        - sh
+        - -ec
+        - |
+          for url in "$@"; do
+            echo "GET $url"
+            wget -q -T 10 -O /dev/null "$url"
+          done
+        - test
+        {{- toYaml $urls | nindent 8 }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}

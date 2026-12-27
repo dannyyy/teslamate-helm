@@ -1,0 +1,76 @@
+suite: connections to bundled and existing services
+templates: [teslamate/configmap.yaml, api/configmap.yaml, grafana/configmap.yaml, mosquitto/configmap.yaml, teslamate/deployment.yaml]
+release: {name: tm}
+tests:
+  - it: points to the bundled services
+    template: teslamate/configmap.yaml
+    values: [values/bundled.yaml]
+    asserts:
+      - equal: {path: data.DATABASE_HOST, value: tm-teslamate-postgresql}
+      - equal: {path: data.MQTT_HOST, value: tm-teslamate-mosquitto}
+      - equal: {path: data.DATABASE_SSL, value: "false"}
+      - equal: {path: data.CHECK_ORIGIN, value: "false"}
+  - it: points to existing services
+    template: teslamate/configmap.yaml
+    values: [values/external.yaml]
+    asserts:
+      - equal: {path: data.DATABASE_HOST, value: db.example}
+      - equal: {path: data.MQTT_HOST, value: mqtt.example}
+      - equal: {path: data.MQTT_PORT, value: "1883"}
+  - it: uses the MQTT TLS port
+    template: teslamate/configmap.yaml
+    values: [values/external.yaml]
+    set: {mqtt.tls.enabled: true}
+    asserts:
+      - equal: {path: data.MQTT_PORT, value: "8883"}
+  - it: disables MQTT
+    template: teslamate/configmap.yaml
+    values: [values/bundled.yaml]
+    set: {mqtt.enabled: false}
+    asserts:
+      - equal: {path: data.DISABLE_MQTT, value: "true"}
+      - notExists: {path: data.MQTT_HOST}
+  - it: drops the bundled broker without MQTT
+    template: mosquitto/configmap.yaml
+    values: [values/bundled.yaml]
+    set: {mqtt.enabled: false}
+    asserts:
+      - hasDocuments: {count: 0}
+  - it: allows anonymous clients only on request
+    template: mosquitto/configmap.yaml
+    values: [values/bundled.yaml]
+    set: {mqtt.auth: false, mqtt.credentials.password: ""}
+    asserts:
+      - matchRegex: {path: 'data["mosquitto.conf"]', pattern: "allow_anonymous true"}
+  - it: maps sslMode require to an unverified connection
+    template: teslamate/configmap.yaml
+    values: [values/external.yaml]
+    set: {database.sslMode: require}
+    asserts:
+      - equal: {path: data.DATABASE_SSL, value: noverify}
+  - it: mounts the CA to verify the database
+    values: [values/external.yaml]
+    set: {database.sslMode: verify-full, database.ca: {existingSecret: cluster-ca, key: ca.pem}}
+    asserts:
+      - equal: {path: data.DATABASE_SSL, value: "true"}
+        template: teslamate/configmap.yaml
+      - equal: {path: data.DATABASE_SSL_CA_CERT_FILE, value: /etc/teslamate/database-ca/ca.crt}
+        template: teslamate/configmap.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: database-ca, secret: {secretName: cluster-ca, items: [{key: ca.pem, path: ca.crt}]}}
+        template: teslamate/deployment.yaml
+  - it: derives the virtual host from the HTTPRoute
+    template: teslamate/configmap.yaml
+    values: [values/bundled.yaml]
+    set: {teslamate.httpRoute: {enabled: true, parentRefs: [{name: gw}], hostnames: [tm.example]}}
+    asserts:
+      - equal: {path: data.VIRTUAL_HOST, value: tm.example}
+      - equal: {path: data.CHECK_ORIGIN, value: "true"}
+  - it: lets config override the defaults
+    template: teslamate/configmap.yaml
+    values: [values/bundled.yaml]
+    set: {teslamate.config: {DATABASE_POOL_SIZE: 5, TZ: Europe/Zurich}}
+    asserts:
+      - equal: {path: data.DATABASE_POOL_SIZE, value: "5"}
+      - equal: {path: data.TZ, value: Europe/Zurich}

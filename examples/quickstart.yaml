@@ -1,0 +1,14 @@
+# Everything in one release. Replace the passwords, or better: use existingSecret / externalSecret.
+encryption:
+  key: change-me-to-a-long-random-string
+database:
+  credentials:
+    password: change-me-database
+mqtt:
+  credentials:
+    password: change-me-mqtt
+grafana:
+  admin:
+    password: change-me-grafana
+teslamateApi:
+  enabled: true

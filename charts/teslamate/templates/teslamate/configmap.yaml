@@ -1,0 +1,44 @@
+{{- $cfg := .Values.teslamate }}
+{{- $host := include "teslamate.virtualHost" . }}
+{{- $sslMode := .Values.database.sslMode }}
+{{- $env := include "teslamate.mqtt.env" . | fromYaml }}
+{{- if .Values.mqtt.tls.acceptInvalidCerts }}
+{{- $_ := set $env "MQTT_TLS_ACCEPT_INVALID_CERTS" "true" }}
+{{- end }}
+{{- $env = merge $env (dict
+  "TZ" .Values.timezone
+  "PORT" "4000"
+  "VIRTUAL_HOST" ($host | default "localhost")
+  "URL_PATH" $cfg.urlPath
+  "CHECK_ORIGIN" ($cfg.checkOrigin | toString | default (empty $host | ternary "false" "true"))
+  "DATABASE_HOST" (include "teslamate.database.host" .)
+  "DATABASE_PORT" (include "teslamate.database.port" .)
+  "DATABASE_NAME" .Values.database.name
+  "DATABASE_SSL" (eq $sslMode "disable" | ternary "false" (eq $sslMode "require" | ternary "noverify" "true"))
+  "IMPORT_DIR" "/opt/app/import"
+  "SRTM_CACHE" "/opt/app/.srtm_cache"
+  "RELEASE_TMP" "/tmp"
+) }}
+{{- /* The Erlang cookie is part of the public image, so the distribution must listen on loopback
+only. Upstream sets the same values in images after 4.6.0. */}}
+{{- $env = merge $env (dict
+  "RELEASE_NODE" "teslamate@localhost"
+  "ERL_EPMD_ADDRESS" "127.0.0.1"
+  "ERL_AFLAGS" "-kernel inet_dist_use_interface {127,0,0,1}"
+) }}
+{{- /* The entrypoint lowers the file limit, `kubectl exec ... bin/teslamate rpc` does not: Erlang would
+reserve memory for a million ports and get the whole container killed. */}}
+{{- $_ := set $env "ERL_MAX_PORTS" "65536" }}
+{{- if include "teslamate.database.verifies" . }}
+{{- $_ := set $env "DATABASE_SSL_CA_CERT_FILE" (include "teslamate.database.caPath" .) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "teslamate.componentName" (dict "root" . "component" "teslamate") }}
+  namespace: {{ .Release.Namespace }}
+  {{- include "teslamate.meta" (dict "root" . "component" "teslamate") | nindent 2 }}
+data:
+  {{- range $key, $value := merge (deepCopy $cfg.config) $env }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}
