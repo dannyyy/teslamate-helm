@@ -8,11 +8,11 @@ tests:
     set:
       teslamate.httpRoute:
         enabled: true
-        parentRefs: [{name: gw, namespace: traefik}]
+        parentRefs: [{name: gw, namespace: gateway}]
         hostnames: [tm.example]
     documentSelector: {path: kind, value: HTTPRoute}
     asserts:
-      - equal: {path: spec.parentRefs, value: [{name: gw, namespace: traefik}]}
+      - equal: {path: spec.parentRefs, value: [{name: gw, namespace: gateway}]}
       - equal: {path: 'spec.rules[0].backendRefs', value: [{name: tm-teslamate, port: 4000}]}
       - equal: {path: 'spec.rules[0].matches[0].path.value', value: /}
   - it: renders an Ingress

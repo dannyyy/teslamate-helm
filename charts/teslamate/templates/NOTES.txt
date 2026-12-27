@@ -27,5 +27,5 @@ Protect the route with authentication.
 {{- if not .Values.postgresql.enabled }}
 
 NOTE: On the first start the migrations need SUPERUSER for the database user (extension earthdistance).
-It can be revoked afterwards. See "Existing PostgreSQL" in the README.
+It can be revoked afterwards. See "Using an existing PostgreSQL server" in the README.
 {{- end }}

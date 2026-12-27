@@ -57,11 +57,11 @@ tests:
     template: teslamate/resources.yaml
     documentSelector: {path: kind, value: NetworkPolicy}
     set:
-      teslamate.networkPolicy.ingressFrom: [{namespaceSelector: {matchLabels: {name: traefik}}}]
+      teslamate.networkPolicy.ingressFrom: [{namespaceSelector: {matchLabels: {name: gateway}}}]
     asserts:
       - contains:
           path: spec.ingress[0].from
-          content: {namespaceSelector: {matchLabels: {name: traefik}}}
+          content: {namespaceSelector: {matchLabels: {name: gateway}}}
   - it: creates no NetworkPolicy when disabled
     template: teslamate/resources.yaml
     set: {networkPolicy.enabled: false}

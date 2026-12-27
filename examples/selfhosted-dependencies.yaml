@@ -1,0 +1,77 @@
+# TeslaMate with a PostgreSQL server and an MQTT broker you already run, exposed through your
+# own gateway. Works with any product; adjust names, namespaces and hosts to your environment.
+#
+# The credentials come from one Secret that you create beforehand:
+#
+#   kubectl create secret generic teslamate-credentials -n teslamate \
+#     --from-literal=encryption-key="$(openssl rand -base64 48)" \
+#     --from-literal=database-password=... \
+#     --from-literal=mqtt-password=... \
+#     --from-literal=grafana-password=...
+timezone: Etc/UTC
+
+encryption:
+  existingSecret: teslamate-credentials
+  secretKeys:
+    key: encryption-key
+
+# The database user needs SUPERUSER during the first start, see "Using an existing PostgreSQL
+# server" in the chart README.
+postgresql:
+  enabled: false
+database:
+  host: postgresql.database.svc.cluster.local
+  port: 5432
+  name: teslamate
+  sslMode: disable # or require, verify-ca, verify-full
+  credentials:
+    username: teslamate
+    existingSecret: teslamate-credentials
+    secretKeys:
+      username: "" # use the user name above
+      password: database-password
+
+mosquitto:
+  enabled: false
+mqtt:
+  host: mqtt.messaging.svc.cluster.local
+  credentials:
+    username: teslamate
+    existingSecret: teslamate-credentials
+    secretKeys:
+      username: ""
+      password: mqtt-password
+
+grafana:
+  rootUrl: https://grafana.example.com
+  admin:
+    username: admin
+    existingSecret: teslamate-credentials
+    secretKeys:
+      username: ""
+      password: grafana-password
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: my-gateway
+        namespace: gateway
+    hostnames: [grafana.example.com]
+
+# TeslaMate has no login of its own. Make sure that your gateway asks for one.
+teslamate:
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: my-gateway
+        namespace: gateway
+    hostnames: [teslamate.example.com]
+  # With an ingress controller instead of the Gateway API:
+  # ingress:
+  #   enabled: true
+  #   className: my-ingress-class
+  #   hosts:
+  #     - host: teslamate.example.com
+  #       paths: [{path: /, pathType: Prefix}]
+  #   tls:
+  #     - secretName: teslamate-tls
+  #       hosts: [teslamate.example.com]

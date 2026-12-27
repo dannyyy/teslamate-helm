@@ -10,7 +10,7 @@ on:
     paths:
       - .github/actions/**
       - .github/workflows/integration.yaml
-      - examples/cnpg-vernemq-eso-traefik.yaml
+      - examples/selfhosted-dependencies.yaml
       - hack/integration/**
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
       - run: hack/integration/run.sh
       - name: Show the state on failure
         if: failure()
-        run: hack/show-state.sh teslamate postgresql vernemq traefik
+        run: hack/show-state.sh teslamate postgresql mqtt traefik
 
   report:
     name: Open an issue on failure

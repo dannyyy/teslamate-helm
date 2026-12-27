@@ -1,15 +1,26 @@
-# Dashboards and datasource for an existing Grafana with the sidecar of the grafana or
-# kube-prometheus-stack chart (sidecar.dashboards.folderAnnotation: grafana_folder,
-# sidecar.dashboards.provider.foldersFromFilesStructure: true, searchNamespace: ALL).
-# For the Grafana Operator set dashboards.provisioner: operator and dashboards.operator.instanceSelector.
+# Installs the TeslaMate dashboards and the datasource into a Grafana you already run.
+#
+# Your Grafana needs the dashboard and datasource sidecar of its Helm chart, with these settings:
+#   sidecar:
+#     dashboards:
+#       enabled: true
+#       searchNamespace: ALL
+#       folderAnnotation: grafana_folder
+#       provider: {foldersFromFilesStructure: true}
+#     datasources:
+#       enabled: true
+#       searchNamespace: ALL
+#
+# With the Grafana Operator, set dashboards.provisioner to "operator" and select your instance
+# with dashboards.operator.instanceSelector.
 encryption:
-  existingSecret: teslamate-encryption
+  key: change-me-to-a-long-random-string
 database:
   credentials:
     password: change-me-database
 mqtt:
   credentials:
-    existingSecret: teslamate-mqtt
+    password: change-me-mqtt
 
 grafana:
   enabled: false
@@ -17,7 +28,7 @@ dashboards:
   enabled: true
   exclude: [dutch-tax]
 
-# Let the Grafana in the monitoring namespace query the bundled database.
+# Lets the Grafana in the namespace "monitoring" query the bundled database.
 postgresql:
   networkPolicy:
     extraIngress:

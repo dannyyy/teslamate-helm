@@ -1,0 +1,67 @@
+# Test environment on top of examples/selfhosted-dependencies.yaml
+externalSecrets:
+  secretStoreRef: {name: my-store}
+encryption:
+  existingSecret: ""
+  externalSecret:
+    enabled: true
+    data: {key: {key: teslamate, property: encryption_key}}
+database:
+  host: my-cluster-rw.postgresql.svc.cluster.local
+  sslMode: require
+  credentials:
+    existingSecret: ""
+    externalSecret:
+      enabled: true
+      data: {password: {key: teslamate, property: database_password}}
+mqtt:
+  host: broker.mqtt.svc.cluster.local
+  credentials:
+    existingSecret: ""
+    externalSecret:
+      enabled: true
+      data: {password: {key: teslamate, property: mqtt_password}}
+networkPolicy:
+  databasePeers:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: postgresql}}
+  mqttPeers:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mqtt}}
+teslamate:
+  networkPolicy: &onlyGateway
+    ingressFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+  httpRoute: &route
+    parentRefs: [{name: traefik-gateway, namespace: traefik, sectionName: web}]
+    filters:
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: teslamate-auth}
+teslamateApi:
+  enabled: true
+  networkPolicy: *onlyGateway
+  httpRoute:
+    <<: *route
+    enabled: true
+    hostnames: [teslamate-api.example.com]
+grafana:
+  admin:
+    existingSecret: ""
+    externalSecret:
+      enabled: true
+      data: {password: {key: teslamate, property: grafana_password}}
+  networkPolicy: *onlyGateway
+  httpRoute:
+    parentRefs: [{name: traefik-gateway, namespace: traefik, sectionName: web}]
+extraObjects:
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata: {name: teslamate-basic-auth}
+    spec:
+      secretStoreRef: {name: my-store, kind: ClusterSecretStore}
+      target: {name: teslamate-basic-auth}
+      data:
+        - secretKey: users
+          remoteRef: {key: teslamate, property: basic_auth_users}
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata: {name: teslamate-auth}
+    spec: {basicAuth: {secret: teslamate-basic-auth}}
