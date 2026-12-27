@@ -1,0 +1,66 @@
+# Opens a pull request for a new TeslaMate release. Merging stays manual, because the
+# database migrations of a new version can hardly be undone.
+# Needs "Allow GitHub Actions to create and approve pull requests" in the repository settings.
+name: Update TeslaMate
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-teslamate
+
+jobs:
+  update:
+    name: Look for a new release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the branch
+      pull-requests: write # open the pull request
+      actions: write # start CI, which pull requests of the default token do not do
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MINIMUM_AGE_DAYS: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the release
+        id: release
+        run: |
+          gh api repos/teslamate-org/teslamate/releases/latest >"$RUNNER_TEMP/release.json"
+          new="$(jq -r '.tag_name | ltrimstr("v")' "$RUNNER_TEMP/release.json")"
+          old="$(sed -n 's/^appVersion: "\(.*\)"$/\1/p' charts/teslamate/Chart.yaml)"
+          age="$(jq '(now - (.published_at | fromdate)) / 86400 | floor' "$RUNNER_TEMP/release.json")"
+          skip() { echo "::notice::$1"; exit 0; }
+          [ "$new" != "$old" ] || skip "TeslaMate $old is the latest release"
+          [ "$age" -ge "$MINIMUM_AGE_DAYS" ] || skip "TeslaMate $new is only $age days old"
+          [ -z "$(gh pr list --state all --head "teslamate-$new" --json number --jq '.[].number')" ] || skip "there already is a pull request for $new"
+          for image in teslamate/teslamate teslamate/grafana; do
+            docker manifest inspect "$image:$new" >/dev/null || skip "$image:$new is not published yet"
+          done
+          echo "old=$old" >>"$GITHUB_OUTPUT"
+          echo "new=$new" >>"$GITHUB_OUTPUT"
+      - name: Open the pull request
+        if: steps.release.outputs.new
+        env:
+          OLD: ${{ steps.release.outputs.old }}
+          NEW: ${{ steps.release.outputs.new }}
+        run: |
+          hack/update-teslamate.sh "$NEW"
+          hack/update-notes.sh "$OLD" "$NEW" "$RUNNER_TEMP/release.json" >"$RUNNER_TEMP/body.md"
+          branch="teslamate-$NEW"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add charts
+          git commit -m "Update TeslaMate to $NEW"
+          gh auth setup-git
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Update TeslaMate to $NEW" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yaml --ref "$branch"

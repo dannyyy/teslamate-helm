@@ -72,7 +72,7 @@ TeslaMate publishes to `teslamate/#`, and TeslaMateApi subscribes there. TeslaMa
 
 ## Dashboards for an existing Grafana
 
-`dashboards.enabled: true` installs the 24 dashboards and the datasource:
+`dashboards.enabled: true` installs the dashboards and the datasource:
 
 - `provisioner: sidecar` renders labelled ConfigMaps and a Secret for the sidecar of the grafana and kube-prometheus-stack charts. With `database.credentials.existingSecret`, the chart cannot read the password: provide it to your Grafana as an environment variable and name that in `dashboards.datasource.passwordEnv`.
 - `provisioner: operator` renders `GrafanaDashboard` and `GrafanaDatasource` resources for the Grafana Operator.

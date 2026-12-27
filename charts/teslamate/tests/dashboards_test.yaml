@@ -11,14 +11,20 @@ tests:
   - it: renders one labelled ConfigMap per dashboard
     template: dashboards/dashboards.yaml
     asserts:
-      - hasDocuments: {count: 24}
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-overview, any: true}
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-drive-details, any: true}
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-dutch-tax, any: true}
       - equal: {path: metadata.labels.grafana_dashboard, value: "1"}
       - exists: {path: metadata.annotations.grafana_folder}
   - it: leaves out excluded dashboards
     template: dashboards/dashboards.yaml
     set: {dashboards.exclude: [dutch-tax, trip]}
     asserts:
-      - hasDocuments: {count: 22}
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-overview, any: true}
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-trip, any: true}
+        not: true
+      - containsDocument: {kind: ConfigMap, apiVersion: v1, name: tm-teslamate-dashboard-dutch-tax, any: true}
+        not: true
   - it: renders the datasource and escapes the password for Grafana
     template: dashboards/datasource.yaml
     set: {database.credentials.password: 'a$b"c'}
@@ -48,7 +54,7 @@ tests:
   - it: supports the Grafana Operator
     set: {dashboards.provisioner: operator}
     asserts:
-      - hasDocuments: {count: 48}
+      - containsDocument: {kind: GrafanaDashboard, apiVersion: grafana.integreatly.org/v1beta1, name: tm-teslamate-dashboard-overview, any: true}
         template: dashboards/dashboards.yaml
       - isKind: {of: GrafanaDatasource}
         template: dashboards/datasource.yaml
