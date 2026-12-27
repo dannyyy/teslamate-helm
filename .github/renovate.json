@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:githubActionsVersions"
+  ],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "rebaseWhen": "behind-base-branch",
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "description": "hack/update-teslamate.sh updates TeslaMate, its Grafana image and the dashboards together",
+      "matchPackageNames": ["/(^|/)teslamate/(teslamate|grafana)$/"],
+      "enabled": false
+    },
+    {
+      "description": "Every image update is a new chart version",
+      "matchManagers": ["helm-values"],
+      "bumpVersions": [
+        {
+          "filePatterns": ["charts/teslamate/Chart.yaml"],
+          "matchStrings": ["(^|\\n)version: (?<version>[^\\s]+)"],
+          "bumpType": "patch"
+        }
+      ]
+    },
+    {
+      "description": "Actions, CI tools and the image of the Helm test",
+      "matchPackageNames": ["*"],
+      "matchManagers": ["github-actions", "custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "CI tools",
+      "automerge": true
+    },
+    {
+      "matchPackageNames": ["/(^|/)busybox$/"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchPackageNames": ["/(^|/)eclipse-mosquitto$/", "/(^|/)tobiasehlert/teslamateapi$/"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "description": "PostgreSQL minor versions only contain fixes, major versions need a dump and restore",
+      "matchPackageNames": ["/(^|/)postgres$/"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchPackageNames": ["/(^|/)postgres$/"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}
