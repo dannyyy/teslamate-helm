@@ -22,4 +22,4 @@ cp "$src"/reports/*.json "$target/reports/"
 # The dashboards are AGPL-3.0-or-later; both files must travel with them.
 cp "$tmp/LICENSE" "$tmp/NOTICE" "$target/"
 echo "$version" >"$target/VERSION"
-echo "synced $(ls "$target"/*/*.json | wc -l | tr -d ' ') dashboards from v${version}"
+echo "synced $(find "$target" -name '*.json' | wc -l | tr -d ' ') dashboards from v${version}"

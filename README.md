@@ -18,11 +18,28 @@ helm lint charts/teslamate -f examples/quickstart.yaml
 helm unittest charts/teslamate
 ```
 
-For a new TeslaMate release, set `appVersion` in `Chart.yaml` and run `hack/sync-dashboards.sh <version>`.
+## Maintenance
 
-## Release
+| What | How | Merge |
+| --- | --- | --- |
+| New TeslaMate release | [Daily workflow](.github/workflows/update-teslamate.yaml) opens a pull request. By hand: `hack/update-teslamate.sh <version>` | Manual, because migrations can hardly be undone |
+| PostgreSQL, Mosquitto, TeslaMateApi | [Renovate](.github/renovate.json) | Fixes automatically, other versions manual |
+| Major version of PostgreSQL | Not proposed | Needs a dump and restore |
+| GitHub Actions, CI tools, test image | Renovate | Automatic, except major versions |
+| CloudNativePG, External Secrets, Traefik | [Weekly test](.github/workflows/integration.yaml) with their latest versions | Opens an issue if it fails |
 
-Set `version` in `charts/teslamate/Chart.yaml`, then push a matching tag, e.g. `v0.1.0`. The release workflow runs the tests and publishes the chart to GHCR. GitHub creates the package as private on the first release; make it public in the package settings if clusters should pull it without credentials.
+Every pull request is linted, unit-tested, installed in kind and upgraded from the last release.
+
+### Release
+
+Every change to the chart needs a new `version` in `charts/teslamate/Chart.yaml`; CI checks this, and the bots do it themselves. Merging to `main` publishes a new version to GHCR and creates the tag and the GitHub release.
+
+### One-time setup
+
+1. Install the [Renovate app](https://github.com/apps/renovate) for this repository.
+2. Allow GitHub Actions to create pull requests: _Settings → Actions → General → Workflow permissions_.
+3. After the first release, make the package public in its settings, if clusters should pull it without credentials.
+4. Recommended: protect `main` and require the three CI jobs.
 
 ## License
 

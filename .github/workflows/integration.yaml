@@ -1,0 +1,59 @@
+# Tests the chart with the latest CloudNativePG, External Secrets, Traefik and Gateway API,
+# to notice breaking changes in these before a cluster does.
+name: Integration
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/actions/**
+      - .github/workflows/integration.yaml
+      - examples/cnpg-vernemq-eso-traefik.yaml
+      - hack/integration/**
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: CNPG, External Secrets and Traefik
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # renovate: datasource=github-releases depName=helm/helm
+      HELM_VERSION: v4.3.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/kind
+        with:
+          helm-version: ${{ env.HELM_VERSION }}
+      - run: hack/integration/run.sh
+      - name: Show the state on failure
+        if: failure()
+        run: hack/show-state.sh teslamate postgresql vernemq traefik
+
+  report:
+    name: Open an issue on failure
+    needs: integration
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Weekly integration test fails
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          issue="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "Still failing: $RUN"
+          else
+            gh issue create --title "$TITLE" --body "The chart no longer works with the latest versions of its surroundings: $RUN"
+          fi

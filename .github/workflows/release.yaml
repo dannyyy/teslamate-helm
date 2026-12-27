@@ -1,44 +1,61 @@
-# Publishes the chart to oci://ghcr.io/<owner>/charts/teslamate when a tag such as v0.1.0 is pushed.
+# Tests every push to main. If the chart version is new, publishes the chart to
+# oci://ghcr.io/<owner>/charts/teslamate and creates the tag and the GitHub release.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 jobs:
   ci:
+    name: CI
     uses: ./.github/workflows/ci.yaml
 
   publish:
-    name: Publish to GHCR
+    name: Publish
     needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
-      packages: write
+      contents: write # tag and release
+      packages: write # push to GHCR
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # renovate: datasource=github-releases depName=helm/helm
+      HELM_VERSION: v4.3.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: v4.3.3
-      - name: Tag matches the chart version
+          fetch-depth: 0
+      - name: Is the version new?
+        id: chart
         run: |
           version="$(sed -n 's/^version: //p' charts/teslamate/Chart.yaml)"
-          [ "$GITHUB_REF_NAME" = "v$version" ] || {
-            echo "::error::tag $GITHUB_REF_NAME does not match chart version $version"
-            exit 1
-          }
-      - name: Log in to GHCR
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Package and push
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::notice::version $version is already released"
+          else
+            echo "new=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: steps.chart.outputs.new
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Publish to GHCR
+        if: steps.chart.outputs.new
         run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm package charts/teslamate -d dist
           helm push dist/teslamate-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+      - name: Create the tag and the release
+        if: steps.chart.outputs.new
+        env:
+          VERSION: ${{ steps.chart.outputs.version }}
+        run: gh release create "v$VERSION" dist/teslamate-*.tgz --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes

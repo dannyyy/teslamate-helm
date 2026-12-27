@@ -1,0 +1,69 @@
+# The "existing" services that examples/cnpg-vernemq-eso-traefik.yaml expects.
+# Mosquitto stands in for VerneMQ, whose images require accepting a license agreement.
+apiVersion: v1
+kind: Namespace
+metadata: {name: postgresql}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: vernemq}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: teslamate, labels: {pod-security.kubernetes.io/enforce: restricted}}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: teslamate-owner, namespace: postgresql}
+type: kubernetes.io/basic-auth
+stringData: {username: teslamate, password: 'db$pw"&1'}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: my-cluster, namespace: postgresql}
+spec:
+  instances: 1
+  storage: {size: 1Gi}
+  bootstrap: {initdb: {database: teslamate, owner: teslamate, secret: {name: teslamate-owner}}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: broker, namespace: vernemq}
+data:
+  mosquitto.conf: |
+    listener 1883
+    allow_anonymous false
+    password_file /tmp/passwd
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vernemq, namespace: vernemq}
+spec:
+  selector: {matchLabels: {app: vernemq}}
+  template:
+    metadata: {labels: {app: vernemq}}
+    spec:
+      securityContext: {runAsUser: 1883, runAsGroup: 1883}
+      containers:
+        - name: broker
+          image: docker.io/eclipse-mosquitto:2
+          command: [sh, -ec, 'mosquitto_passwd -b -c /tmp/passwd teslamate mqttpw1; exec mosquitto -c /config/mosquitto.conf']
+          readinessProbe: {tcpSocket: {port: 1883}}
+          volumeMounts: [{name: config, mountPath: /config}]
+      volumes: [{name: config, configMap: {name: broker}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vernemq, namespace: vernemq}
+spec: {selector: {app: vernemq}, ports: [{port: 1883}]}
+---
+# Test values only. The basic auth user is u:password.
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata: {name: my-store}
+spec:
+  provider:
+    fake:
+      data:
+        - key: teslamate
+          value: '{"encryption_key":"k1","database_password":"db$pw\"&1","mqtt_password":"mqttpw1","grafana_password":"gpw","basic_auth_users":"u:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="}'
